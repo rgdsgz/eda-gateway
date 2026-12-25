@@ -6,6 +6,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-25
+
+### Fixed
+
+- Rename the DSH runtime skill from `easyeda-gateway` to `easyeda-gateway-dsh`.
+  DSH merges skill layers by name (a same-name skill from a nearer scope
+  shadows the global runtime entry); a disabled Claude Code `easyeda-gateway`
+  entry from Skills Manager could hide the plugin's skill from `/` and from the
+  `skill` tool. The MCP server name stays `easyeda-gateway`.
+
 ## [0.2.1] - 2026-12-25
 
 ### Documentation

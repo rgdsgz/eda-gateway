@@ -4,7 +4,7 @@
  * Registers:
  *  - an MCP server entry (streamable-http) pointing at the local
  *    easyeda-gateway bridge, exposing the 13 mcp__<serverName>__eda_* tools;
- *  - the bundled "easyeda-gateway" skill (DSH-only, never ~/.claude/skills);
+ *  - the bundled "easyeda-gateway-dsh" skill (DSH-only, never ~/.claude/skills);
  *  - the "eda_gateway_status" diagnostic tool.
  */
 import { createGatewayPlugin } from './src/plugin.js'

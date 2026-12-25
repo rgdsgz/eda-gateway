@@ -7,13 +7,13 @@ Connect a local **Run API Gateway** to DeepSeek Harness without hand-writing MCP
 1. **Discovers** a running gateway in the state directory (default `%LOCALAPPDATA%\easyeda-gateway`) via `endpoint.json`, then the `49800–49809` range, using `/v1/health`.
 2. **Starts one if needed**: when nothing answers and `autoStart` is true, copies the bundled `bridge.mjs` into the state directory and runs it with DSH's own Node runtime (no separate Node install), then waits for readiness.
 3. **Registers MCP**: reads the agent token from `tokens.json` and registers a `streamable-http` MCP server named `easyeda-gateway` at `http://127.0.0.1:<port>/mcp`.
-4. **Registers a skill**: exposes the packaged `AGENT-SKILL.md` as the DSH runtime skill `easyeda-gateway`. It stays inside DSH — `~/.claude/skills` and Claude's config are untouched.
+4. **Registers a skill**: exposes the packaged `AGENT-SKILL.md` as the DSH runtime skill `easyeda-gateway-dsh`. It stays inside DSH — `~/.claude/skills` and Claude's config are untouched.
 5. **Diagnoses**: `eda_gateway_status` reports phase, gateway mode/PID, EDA connection, MCP state and hints; `{ "retry": true }` probes and registers again.
 
 ## After installation
 
 - 13 MCP tools: `mcp__easyeda-gateway__eda_context`, `eda_api`, `eda_project`, `eda_library`, `eda_call`, `eda_script`, `eda_pcb`, `eda_schematic`, `eda_check`, `eda_export`, `eda_task`, `eda_view`, `eda_order` (prefixed with `mcp__<serverName>__`).
-- Skill `easyeda-gateway`.
+- Skill `easyeda-gateway-dsh` (DSH lets a nearer skill scope shadow a global skill of the same name; the DSH-specific name avoids being hidden by a Claude Code / Skills Manager `easyeda-gateway` entry).
 - Tool `eda_gateway_status`.
 
 ## Updating

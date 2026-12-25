@@ -7,13 +7,13 @@
 1. **发现网关**：在状态目录（默认 `%LOCALAPPDATA%\easyeda-gateway`）按 `endpoint.json`、再按端口段 `49800–49809` 探测 `/v1/health`。
 2. **必要时自启**：没发现网关且 `autoStart` 为 true 时，把内置的 `bridge.mjs` 拷到状态目录，用 DSH 自带的 Node 运行时启动，并等待就绪——不需要另装 Node。
 3. **注册 MCP**：读取 `tokens.json` 的 agent token，向 `http://127.0.0.1:<port>/mcp` 注册名为 `easyeda-gateway` 的 MCP 服务器。
-4. **注册技能**：把打包的 `AGENT-SKILL.md` 注册为 DSH 运行时技能 `easyeda-gateway`，只存在 DSH 内（不写 `~/.claude/skills`，不改 Claude 配置）。
+4. **注册技能**：把打包的 `AGENT-SKILL.md` 注册为 DSH 运行时技能 `easyeda-gateway-dsh`，只存在 DSH 内（不写 `~/.claude/skills`，不改 Claude 配置）。
 5. **连接诊断**：提供 `eda_gateway_status` 工具。状态不健康时会给出下一步提示，也可以 `{ "retry": true }` 重新探测。
 
 ## 安装后你会得到
 
 - 13 个 MCP 工具：`mcp__easyeda-gateway__eda_context`、`..._eda_api`、`..._eda_project`、`..._eda_library`、`..._eda_call`、`..._eda_script`、`..._eda_pcb`、`..._eda_schematic`、`..._eda_check`、`..._eda_export`、`..._eda_task`、`..._eda_view`、`..._eda_order`；
-- 技能 `easyeda-gateway`；
+- 技能 `easyeda-gateway-dsh`（DSH 的技能按作用域层同名覆盖全局层，改用独立名字可避开 Claude Code / Skills Manager 里同名 `easyeda-gateway` 技能的遮挡）；
 - 工具 `eda_gateway_status`。
 
 ## 更新

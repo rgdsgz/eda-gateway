@@ -52,9 +52,14 @@ test('buildSkillContent strips front matter and prepends DSH tool names', () => 
 test('buildSkillRegistration returns a DSH runtime registration', () => {
   const registration = buildSkillRegistration({ serverName: 'custom-eda' })
   assert.equal(registration.name, SKILL_NAME)
+  assert.equal(SKILL_NAME, 'easyeda-gateway-dsh')
   assert.equal(registration.source, 'runtime')
   assert.equal(registration.provider, 'dsh-eda-gateway')
   assert.deepEqual(registration.invocation, { modelInvocable: true, userInvocable: true })
   assert.ok(registration.description.includes('嘉立创EDA'))
   assert.ok(registration.content.includes('mcp__custom-eda__eda_context'))
+})
+
+test('the DSH skill name differs from the upstream/Claude skill name', () => {
+  assert.notEqual(SKILL_NAME, parseFrontMatter(upstream).data.name)
 })

@@ -67,7 +67,7 @@ test('install + start registers the MCP server, the skill and the diagnostic too
   assert.equal(calls.tools.length, 1)
   assert.equal(calls.tools[0].name, 'eda_gateway_status')
   assert.equal(calls.skills.length, 1)
-  assert.equal(calls.skills[0].name, 'easyeda-gateway')
+  assert.equal(calls.skills[0].name, 'easyeda-gateway-dsh')
   assert.ok(calls.skills[0].content.includes('mcp__eda-test__eda_context'))
 
   const report = await plugin.start()

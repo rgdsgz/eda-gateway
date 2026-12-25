@@ -8,7 +8,14 @@
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-export const SKILL_NAME = 'easyeda-gateway'
+/**
+ * The DSH-side skill name. It deliberately differs from the upstream skill
+ * name (`easyeda-gateway`): DSH merges skill scopes by name and a same-name
+ * entry from a nearer scope (for example a Claude Code skill that the Skills
+ * Manager reports) shadows a global runtime skill. The MCP server name stays
+ * `easyeda-gateway`.
+ */
+export const SKILL_NAME = 'easyeda-gateway-dsh'
 export const SKILL_FILE = fileURLToPath(new URL('../assets/AGENT-SKILL.md', import.meta.url))
 
 /** The 13 MCP tools exposed by easyeda-gateway 2.0.x. */

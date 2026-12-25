@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "EasyEDA Gateway",
-    "description": "Use JLCEDA / EasyEDA Pro from DeepSeek Harness through the local Run API Gateway. Attaches to an existing gateway or starts the bundled bridge, registers 13 MCP tools plus the easyeda-gateway skill, and adds connection diagnostics.",
+    "description": "Use JLCEDA / EasyEDA Pro from DeepSeek Harness through the local Run API Gateway. Attaches to an existing gateway or starts the bundled bridge, registers 13 MCP tools plus the easyeda-gateway-dsh skill, and adds connection diagnostics.",
     "detail": "docs/DETAIL.md"
   }
 }

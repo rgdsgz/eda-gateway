@@ -1,6 +1,6 @@
 # dsh-eda-gateway
 
-在 **DeepSeek Harness (DSH)** 里通过本地 Run API Gateway 操作 **嘉立创EDA专业版**：自动连接（或按需启动）本地 `easyeda-gateway`，把 13 个 EDA 工具注册成 DSH MCP 工具，并注册一份 DSH 专属的 `easyeda-gateway` 技能。
+在 **DeepSeek Harness (DSH)** 里通过本地 Run API Gateway 操作 **嘉立创EDA专业版**：自动连接（或按需启动）本地 `easyeda-gateway`，把 13 个 EDA 工具注册成 DSH MCP 工具，并注册一份 DSH 专属的 `easyeda-gateway-dsh` 技能。
 
 - 以 npm 包 `dsh-eda-gateway` 安装；之后在 DSH 的插件页里就能更新。
 - 无需另装 Node：启动网关时使用 DSH 自带的 Node/Electron 运行时。
@@ -32,10 +32,10 @@
 
 1. 启用 `eda-gateway` 插件。启用后 DSH 里会出现：
    - MCP 服务器 `easyeda-gateway` 的 13 个工具：`mcp__easyeda-gateway__eda_context` 等（工具名前缀随 `serverName` 配置变化）；
-   - 技能 `easyeda-gateway`；
+   - 技能 `easyeda-gateway-dsh`；
    - 诊断工具 `eda_gateway_status`。
 2. 在 DSH 里调用 `eda_gateway_status` 确认状态（`phase: ready` 且 `eda.connected: true` 即为就绪）。
-3. 之后正常让 DSH 用 `easyeda-gateway` 技能即可，例如「用 easyeda-gateway 技能看看当前工程」。
+3. 之后正常让 DSH 用 `easyeda-gateway-dsh` 技能即可，例如「用 easyeda-gateway-dsh 技能看看当前工程」。
 
 插件在启动时会：
 
@@ -98,6 +98,10 @@ npm test
 - 停用/卸载本插件**不会**终止已运行的网关进程（它可能与其它 agent 共享）。
 
 > 限制：嘉立创EDA扩展的 Run API Gateway 同一时刻只连着一个网关（优先 `lastPort`，否则 `portRange` 里第一个响应的）。因此不要让两个网关同时监听、并期待它们都能收到 EDA 的任务。若想 DSH 用完全独立的状态目录，需要停掉其它网关后再让本插件启动，并注意 EDA 扩展会连到它发现的那个网关。
+
+### 为什么技能名是 `easyeda-gateway-dsh`
+
+DSH 合并技能时按名字覆盖：作用域层（例如 Skills Manager 从 Claude Code 读到的技能）会覆盖全局层，层内才比较优先级。如果 `~/.claude/skills` 里有同名的 `easyeda-gateway`（即使它在 Skills Manager 里已停用，技能列表里仍会生成一个禁用的占位项），它就会盖住本插件在全局层的 runtime 技能，导致 `/` 技能列表里看不到它、`skill` 工具报 `not available for model invocation`。从 0.2.2 起，DSH 技能注册名改为 `easyeda-gateway-dsh` 来避开；MCP 服务器名仍是 `easyeda-gateway`。
 
 ## 诊断
 

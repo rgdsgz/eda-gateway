@@ -356,7 +356,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
         state.skill = { name: SKILL_NAME, registered: true }
       } catch (error) {
         state.skill = { name: SKILL_NAME, registered: false, error: describeError(error) }
-        logger.warn?.(`[eda-gateway] could not register the easyeda-gateway skill: ${describeError(error)}`)
+        logger.warn?.(`[eda-gateway] could not register the ${SKILL_NAME} skill: ${describeError(error)}`)
       }
       state.tools = EDA_TOOL_NAMES.map((name) => prefixedToolName(config.serverName, name))
       state.hints = buildHints(state, config)
