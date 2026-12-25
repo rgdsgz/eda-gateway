@@ -6,6 +6,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+### Documentation
+
+- Explain how to move an existing local-path / link install to the npm package
+  (uninstall the old bundle first) and how to clear a leftover
+  `node_modules\dsh-eda-gateway` junction if the reinstall fails with `EPERM`.
+  No runtime code changes.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

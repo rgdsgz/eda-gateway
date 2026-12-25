@@ -61,6 +61,7 @@ npm test
 - 首次：DSH **插件** 页的添加框输入 `dsh-eda-gateway`（或让 DSH agent 调用 `plugin_manager` 的 `install_bundle`，`target: "dsh-eda-gateway"`）。
 - 后续：**插件 → 已安装 → dsh-eda-gateway → 版本**。DSH 会在打开页面时检查一次注册表，显示可更新的版本；点「重新检查」可再次检查，点「更新」由 DSH 安装精确的新版本并在需要时提示重载。
 - 只有从注册表以包名安装的组合包才有「版本」区块。本地路径、link、Git、tarball 安装和官方内置组合包没有。本地 path 安装改代码后用 `plugin_manager` 的 `set_plugin`（`enabled: true`）触发重载；Git 安装走「发现」（需要配置插件索引），或卸载后改按包名安装。
+- 从本地路径 / link 切换到 npm 安装：先卸载旧 bundle，再按包名安装。若重装报 `EPERM`（`rename ...node_modules\dsh-eda-gateway`），先确认 `node_modules\dsh-eda-gateway` 是否是旧 link 留下的 junction；删掉该 junction 后再重试（详见 README 的「更新」）。
 - 本插件不自己检查更新、不访问 GitHub，也不会替换上游；更新只由 DSH 的插件管理器和 npm 完成。
 
 ## 发布后验证清单
