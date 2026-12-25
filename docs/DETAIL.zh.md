@@ -36,7 +36,10 @@
 | `autoStart` | `true` | 未发现网关时是否启动内置 bridge |
 | `probeTimeoutMs` | `1500` | 单次健康探测超时 |
 | `startupTimeoutMs` | `15000` | 自启后等待就绪的超时 |
+| `toolCallTimeoutMs` | `630000` | DSH MCP 客户端单次工具调用超时（最大 `3600000`）；上游 `eda_pcb` 任务上限 `600000` |
 | `toolLoading` | `eager` | `eager` / `on-demand` |
+
+长耗时的 `eda_pcb` 操作（如自动布线）最多可跑 600 秒。DSH MCP 客户端默认 60 秒就报 `REQUEST_TIMEOUT` / `MCP_TIMEOUT`，此时 EDA 还在忙，紧接着的调用可能看到 `EDA_NOT_CONNECTED`。0.2.3 起插件默认把 `toolCallTimeoutMs` 设为 630000；超时后不要马上重试写操作，先确认 EDA 界面的真实状态。
 
 ## 与其它 agent 的网关共用
 

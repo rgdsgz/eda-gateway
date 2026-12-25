@@ -10,6 +10,8 @@ export const DEFAULT_SERVER_NAME = 'easyeda-gateway'
 export const DEFAULT_PORT_RANGE = [49800, 49809]
 export const DEFAULT_PROBE_TIMEOUT_MS = 1500
 export const DEFAULT_STARTUP_TIMEOUT_MS = 15000
+export const DEFAULT_TOOL_CALL_TIMEOUT_MS = 630000
+export const MAX_TOOL_CALL_TIMEOUT_MS = 3600000
 
 /** Same shape the DSH MCP client accepts for a serverName. */
 export const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
@@ -85,6 +87,7 @@ export function normalizeConfig(raw = {}, context = {}) {
     autoStart: raw.autoStart !== false,
     probeTimeoutMs: positiveNumber(raw.probeTimeoutMs, DEFAULT_PROBE_TIMEOUT_MS, 60000),
     startupTimeoutMs: positiveNumber(raw.startupTimeoutMs, DEFAULT_STARTUP_TIMEOUT_MS, 120000),
+    toolCallTimeoutMs: positiveNumber(raw.toolCallTimeoutMs, DEFAULT_TOOL_CALL_TIMEOUT_MS, MAX_TOOL_CALL_TIMEOUT_MS),
     toolLoading: raw.toolLoading === 'on-demand' ? 'on-demand' : 'eager',
   }
 }

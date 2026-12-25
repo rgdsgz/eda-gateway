@@ -74,7 +74,10 @@ npm test
 | `autoStart` | `true` | 没发现已运行网关时，是否用内置 bridge 自动启动一个。 |
 | `probeTimeoutMs` | `1500` | 单次 `/v1/health` 探测超时。 |
 | `startupTimeoutMs` | `15000` | 自启网关后等待就绪的超时。 |
+| `toolCallTimeoutMs` | `630000` | DSH MCP 客户端等待一次工具调用的上限（毫秒，最大 `3600000`）。上游 `eda_pcb` 任务上限是 `600000`，默认值多留 30 秒余量。 |
 | `toolLoading` | `eager` | 传给 DSH MCP 客户端的工具加载方式，可选 `eager` / `on-demand`。 |
+
+`toolCallTimeoutMs` 是 0.2.3 新增的。DSH MCP 客户端默认只等 60 秒，自动布线等长耗时 `eda_pcb` 操作会在任务完成前被它判成 `REQUEST_TIMEOUT` / `MCP_TIMEOUT`，随后还可能因为 EDA 忙而显示 `EDA_NOT_CONNECTED`。超时并不等于任务失败——EDA 可能仍在执行，不要马上重复发起写操作；先看 EDA 界面与 `eda_gateway_status`。
 
 例：
 
@@ -126,7 +129,7 @@ DSH 合并技能时按名字覆盖：作用域层（例如 Skills Manager 从 Cl
 node --test test/*.test.mjs
 ```
 
-测试覆盖配置校验、技能生成、网关探测与 MCP 注册、诊断工具、上游清单与同步脚本，以及一项真实集成测试：在临时状态目录 + 临时端口上启动打包的 `bridge.mjs`，确认 token 与 `/v1/status` 可用。共 30 项。
+测试覆盖配置校验、技能生成、网关探测与 MCP 注册、诊断工具、上游清单与同步脚本，以及一项真实集成测试：在临时状态目录 + 临时端口上启动打包的 `bridge.mjs`，确认 token 与 `/v1/status` 可用。共 32 项。
 
 仓库结构：
 

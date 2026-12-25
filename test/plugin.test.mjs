@@ -84,6 +84,9 @@ test('install + start registers the MCP server, the skill and the diagnostic too
   )
   assert.equal(calls.mcp[0].entry.headers.Authorization, `Bearer ${TOKEN}`)
   assert.equal(calls.mcp[0].entry.toolLoading, 'eager')
+  assert.equal(calls.mcp[0].entry.toolCallTimeoutMs, 630000)
+  assert.equal(report.settings.toolCallTimeoutMs, 630000)
+  assert.equal(report.mcpEntry.toolCallTimeoutMs, 630000)
   assert.ok(report.tools.includes('mcp__eda-test__eda_export'))
   assert.equal(report.tools.length, 13)
   assert.equal(report.upstream.version, '2.0.4')
@@ -93,9 +96,21 @@ test('install + start registers the MCP server, the skill and the diagnostic too
   assert.equal(value.ok, true)
   assert.match(value.text, /EDA Gateway 诊断/)
   assert.match(value.text, /内置上游: eext-run-api-gateway v2\.0\.4/)
+  assert.match(value.text, /MCP 工具超时: 630000 ms/)
   const rendered = calls.tools[0].output.render({}, value)
   assert.equal(rendered[0].type, 'text')
   assert.equal(rendered[0].text, value.text)
+})
+
+test('toolCallTimeoutMs can be raised for long-running EDA operations', async () => {
+  const { ctx, calls } = makeCtx()
+  const plugin = createGatewayPlugin(ctx, { ...CONFIG, toolCallTimeoutMs: 720000 }, makeDeps())
+  plugin.install()
+  const report = await plugin.start()
+  assert.equal(report.ok, true)
+  assert.equal(calls.mcp[0].entry.toolCallTimeoutMs, 720000)
+  assert.equal(report.settings.toolCallTimeoutMs, 720000)
+  assert.match(report.text, /MCP 工具超时: 720000 ms/)
 })
 
 test('a missing gateway becomes a failed state with actionable hints', async () => {

@@ -6,6 +6,17 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-25
+
+### Fixed
+
+- Pass `toolCallTimeoutMs` to the DSH MCP registration (default `630000` ms,
+  configurable, max `3600000`). The DSH MCP client's 60 s default aborted
+  long-running EDA tools such as `eda_pcb start_auto_route` with
+  `REQUEST_TIMEOUT` / `MCP_TIMEOUT`; the busy EDA renderer could then miss
+  heartbeats and the next call reported `EDA_NOT_CONNECTED`. `eda_gateway_status`
+  now shows the configured timeout.
+
 ## [0.2.2] - 2026-12-25
 
 ### Fixed

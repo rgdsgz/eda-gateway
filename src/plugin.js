@@ -189,6 +189,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
         url: `http://127.0.0.1:${state.gateway.port}/mcp`,
         headers: { Authorization: `Bearer ${token}` },
         startupTimeoutMs: Math.min(config.startupTimeoutMs, 30000),
+        toolCallTimeoutMs: config.toolCallTimeoutMs,
         toolLoading: config.toolLoading,
       }
       try {
@@ -270,6 +271,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
     lines.push(`- agent 令牌: ${state.tokenPresent ? 'tokens.json 中已找到' : '未找到'}`)
     lines.push(`- EDA 扩展: ${state.eda.connected ? '已连接' : '未连接'}` + (state.eda.consumer ? ` · consumer=${JSON.stringify(state.eda.consumer).slice(0, 400)}` : ''))
     lines.push(`- DSH MCP: ${mcpText}`)
+    if (config) lines.push(`- MCP 工具超时: ${config.toolCallTimeoutMs} ms（长耗时 EDA 操作可等这么久；可在插件配置 toolCallTimeoutMs 调整）`)
     lines.push(`- 技能: ${state.skill.registered ? `${state.skill.name} 已注册` : '未注册'}`)
     if (state.tools.length > 0) lines.push(`- 期望的 MCP 工具: ${state.tools.join(', ')}`)
     if (state.live) {
@@ -296,7 +298,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       tokenPresent: state.tokenPresent,
       eda: state.eda,
       mcp: state.mcp,
-      mcpEntry: gateway ? { name: config?.serverName, url: `http://127.0.0.1:${gateway.port}/mcp`, toolLoading: config?.toolLoading } : null,
+      mcpEntry: gateway ? { name: config?.serverName, url: `http://127.0.0.1:${gateway.port}/mcp`, toolLoading: config?.toolLoading, toolCallTimeoutMs: config?.toolCallTimeoutMs } : null,
       tools: state.tools,
       skill: state.skill,
       upstream: state.upstream,
@@ -311,6 +313,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
             autoStart: config.autoStart,
             probeTimeoutMs: config.probeTimeoutMs,
             startupTimeoutMs: config.startupTimeoutMs,
+            toolCallTimeoutMs: config.toolCallTimeoutMs,
             toolLoading: config.toolLoading,
           }
         : null,

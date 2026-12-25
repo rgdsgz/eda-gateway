@@ -36,7 +36,10 @@ Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-e
 | `autoStart` | `true` | Start the bundled bridge when no gateway answers. |
 | `probeTimeoutMs` | `1500` | Per-probe health timeout. |
 | `startupTimeoutMs` | `15000` | Wait for readiness after spawning. |
+| `toolCallTimeoutMs` | `630000` | DSH MCP client timeout per tool call (max `3600000`); the upstream `eda_pcb` task limit is `600000`. |
 | `toolLoading` | `eager` | `eager` or `on-demand`. |
+
+Long-running `eda_pcb` operations (such as autorouting) can take up to 600 seconds. The DSH MCP client's default 60-second timeout produces `REQUEST_TIMEOUT` / `MCP_TIMEOUT`; while EDA is busy the next call may then show `EDA_NOT_CONNECTED`. Since 0.2.3 the plugin defaults `toolCallTimeoutMs` to 630000. After a timeout do not retry a write immediately: check the real EDA state first.
 
 ## Sharing the gateway with other agents
 
