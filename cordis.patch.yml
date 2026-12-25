@@ -1,0 +1,4 @@
+- insert:
+    - id: eda-gateway
+      name: dsh-eda-gateway
+      config: {}

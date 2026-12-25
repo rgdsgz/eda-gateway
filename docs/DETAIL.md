@@ -1,0 +1,54 @@
+# EasyEDA Gateway (JLCEDA Pro)
+
+Connect a local **Run API Gateway** to DeepSeek Harness without hand-writing MCP config or copying skill files. After installing the plugin, DSH can drive JLCEDA / EasyEDA Pro with the bundled tools and skill.
+
+## What it does
+
+1. **Discovers** a running gateway in the state directory (default `%LOCALAPPDATA%\easyeda-gateway`) via `endpoint.json`, then the `49800–49809` range, using `/v1/health`.
+2. **Starts one if needed**: when nothing answers and `autoStart` is true, copies the bundled `bridge.mjs` into the state directory and runs it with DSH's own Node runtime (no separate Node install), then waits for readiness.
+3. **Registers MCP**: reads the agent token from `tokens.json` and registers a `streamable-http` MCP server named `easyeda-gateway` at `http://127.0.0.1:<port>/mcp`.
+4. **Registers a skill**: exposes the packaged `AGENT-SKILL.md` as the DSH runtime skill `easyeda-gateway`. It stays inside DSH — `~/.claude/skills` and Claude's config are untouched.
+5. **Diagnoses**: `eda_gateway_status` reports phase, gateway mode/PID, EDA connection, MCP state and hints; `{ "retry": true }` probes and registers again.
+
+## After installation
+
+- 13 MCP tools: `mcp__easyeda-gateway__eda_context`, `eda_api`, `eda_project`, `eda_library`, `eda_call`, `eda_script`, `eda_pcb`, `eda_schematic`, `eda_check`, `eda_export`, `eda_task`, `eda_view`, `eda_order` (prefixed with `mcp__<serverName>__`).
+- Skill `easyeda-gateway`.
+- Tool `eda_gateway_status`.
+
+## Updating
+
+Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-eda-gateway → Versions** section then offers newer releases to install; DSH's plugin manager performs the update. Copies installed from a local path, Git or a tarball do not get that section, and the plugin never checks for updates by itself.
+
+## Before you start
+
+- Windows 10/11, DSH ≥ 0.3.0-rc.5.
+- The **Run API Gateway** extension installed in JLCEDA / EasyEDA Pro.
+- Open the Run API Gateway panel in EDA and turn the bridge on. Keep the panel open: closing it disconnects the extension. Until then DSH tools return `EDA_NOT_CONNECTED`.
+
+## Configuration
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `gatewayHome` | `%LOCALAPPDATA%\easyeda-gateway` | Gateway state directory (`endpoint.json`, `tokens.json`, `config.json`). Falls back to `EASYEDA_GATEWAY_HOME`. |
+| `serverName` | `easyeda-gateway` | MCP server name; tools become `mcp__<serverName>__*`. |
+| `portRange` | `[49800, 49809]` | Loopback port range used for discovery and startup. |
+| `autoStart` | `true` | Start the bundled bridge when no gateway answers. |
+| `probeTimeoutMs` | `1500` | Per-probe health timeout. |
+| `startupTimeoutMs` | `15000` | Wait for readiness after spawning. |
+| `toolLoading` | `eager` | `eager` or `on-demand`. |
+
+## Sharing the gateway with other agents
+
+The default state directory is the upstream Run API Gateway default. If Claude Code already runs a gateway there, DSH attaches to it (`mode: attached`) instead of starting a second one; if not, DSH starts the bundled bridge (`mode: spawned`). Disabling the plugin does not kill the gateway process.
+
+The EDA extension connects to only one gateway at a time. Do not run two gateways on the same range expecting both to receive EDA tasks. To use a fully separate state directory, set `gatewayHome`, stop the other gateway, and remember the extension will connect to whichever gateway it discovers first (`lastPort`, then the lowest responsive port).
+
+## Troubleshooting
+
+Call `eda_gateway_status` first and look at `phase`, `eda.connected`, `lastError`, `upstream` and `hints`.
+
+- `EDA_NOT_CONNECTED` — open the Run API Gateway panel in EDA and turn the bridge on; keep the panel open.
+- `EDA_GATEWAY_NO_TOKEN` / `EDA_GATEWAY_UNAUTHORIZED` — the stored token is missing or invalid; re-pair in EDA (turn the bridge on again).
+- `EDA_GATEWAY_UNAVAILABLE` — no gateway in the range and auto-start failed; check the port, `gatewayHome`, and run `node bridge.mjs` manually to see its error.
+- `EDA_GATEWAY_MCP_REGISTER_FAILED` — DSH-side registration failed; usually a server-name collision, so change `serverName`.

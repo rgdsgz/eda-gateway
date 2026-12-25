@@ -1,0 +1,15 @@
+{
+  "repository": "https://github.com/easyeda/eext-run-api-gateway",
+  "version": "2.0.4",
+  "commit": "471e412815c881f2abbb8f0268d29c79b1925803",
+  "files": {
+    "assets/bridge.mjs": {
+      "upstreamPath": "bridge/bridge.mjs",
+      "sha256": "352b9eae8c3a321fd4a9ab9f0493097638bb34ba3218d7a066e915503feb8452"
+    },
+    "assets/AGENT-SKILL.md": {
+      "upstreamPath": "bridge/AGENT-SKILL.md",
+      "sha256": "1b375e8e9b357500636f6d0a0b6166fae3aef0ea18aa92a98f037705c8e548f4"
+    }
+  }
+}

@@ -1,0 +1,54 @@
+# EasyEDA 网关（嘉立创EDA）
+
+这个插件把本地的 **Run API Gateway** 接到 DeepSeek Harness：不用手工配 MCP、不用复制技能文件，装好插件后在 DSH 里就能用 `eda_*` 工具操作嘉立创EDA专业版。
+
+## 它做了什么
+
+1. **发现网关**：在状态目录（默认 `%LOCALAPPDATA%\easyeda-gateway`）按 `endpoint.json`、再按端口段 `49800–49809` 探测 `/v1/health`。
+2. **必要时自启**：没发现网关且 `autoStart` 为 true 时，把内置的 `bridge.mjs` 拷到状态目录，用 DSH 自带的 Node 运行时启动，并等待就绪——不需要另装 Node。
+3. **注册 MCP**：读取 `tokens.json` 的 agent token，向 `http://127.0.0.1:<port>/mcp` 注册名为 `easyeda-gateway` 的 MCP 服务器。
+4. **注册技能**：把打包的 `AGENT-SKILL.md` 注册为 DSH 运行时技能 `easyeda-gateway`，只存在 DSH 内（不写 `~/.claude/skills`，不改 Claude 配置）。
+5. **连接诊断**：提供 `eda_gateway_status` 工具。状态不健康时会给出下一步提示，也可以 `{ "retry": true }` 重新探测。
+
+## 安装后你会得到
+
+- 13 个 MCP 工具：`mcp__easyeda-gateway__eda_context`、`..._eda_api`、`..._eda_project`、`..._eda_library`、`..._eda_call`、`..._eda_script`、`..._eda_pcb`、`..._eda_schematic`、`..._eda_check`、`..._eda_export`、`..._eda_task`、`..._eda_view`、`..._eda_order`；
+- 技能 `easyeda-gateway`；
+- 工具 `eda_gateway_status`。
+
+## 更新
+
+从 npm 包 `dsh-eda-gateway` 安装后，在 DSH 的 **插件 → 已安装 → dsh-eda-gateway → 版本** 区块里可以检查并安装更新；更新由 DSH 的插件管理器完成，本插件不自行联网。从本地路径、Git 或 tarball 安装的副本不会显示版本区块。
+
+## 开始之前
+
+- 系统：Windows 10/11；DSH ≥ 0.3.0-rc.5。
+- 嘉立创EDA专业版中已安装 **Run API Gateway** 扩展。
+- 在 EDA 中打开 **Run API Gateway** 面板并开启桥接，保持面板打开（关掉面板会断开连接）。面板里没收到任务时，DSH 工具会返回 `EDA_NOT_CONNECTED`。
+
+## 配置项
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| `gatewayHome` | `%LOCALAPPDATA%\easyeda-gateway` | 网关状态目录；未设置时也读取环境变量 `EASYEDA_GATEWAY_HOME` |
+| `serverName` | `easyeda-gateway` | MCP 服务器名，工具前缀为 `mcp__<serverName>__*` |
+| `portRange` | `[49800, 49809]` | 发现/启动网关的端口段（最多跨 200 个） |
+| `autoStart` | `true` | 未发现网关时是否启动内置 bridge |
+| `probeTimeoutMs` | `1500` | 单次健康探测超时 |
+| `startupTimeoutMs` | `15000` | 自启后等待就绪的超时 |
+| `toolLoading` | `eager` | `eager` / `on-demand` |
+
+## 与其它 agent 的网关共用
+
+默认状态目录就是上游 Run API Gateway 的默认目录：若 Claude Code 已经启动了一个 `easyeda-gateway`，DSH 会直接接入（`mode: attached`），不会重复启动；若没有，DSH 才会启动内置 bridge（`mode: spawned`）。卸载插件不会杀掉网关进程（它可能与其它客户端共享）。
+
+EDA 扩展同一时刻只连接一个网关，所以不要让两个网关同时监听并期待都收到任务。若希望 DSH 使用完全独立的状态目录，可改 `gatewayHome`；但要先停掉已有网关并了解扩展会重新发现到它选中的那个网关。
+
+## 排查
+
+先调用 `eda_gateway_status`，看 `phase`、`eda.connected`、`lastError`、`upstream` 与 `hints`。常见错误码：
+
+- `EDA_NOT_CONNECTED`：EDA 面板没开/没开启桥接 → 打开 Run API Gateway 面板并点「开启桥接」；
+- `EDA_GATEWAY_NO_TOKEN` / `EDA_GATEWAY_UNAUTHORIZED`：状态目录 token 缺失或失效 → 让 EDA 重新配对（重新开启桥接）；
+- `EDA_GATEWAY_UNAVAILABLE`：端口段没有网关且自启失败 → 检查端口占用、`gatewayHome`、手工运行 `node bridge.mjs` 看错误输出；
+- `EDA_GATEWAY_MCP_REGISTER_FAILED`：DSH 侧 MCP 注册失败，常见是服务器重名 → 改 `serverName`。

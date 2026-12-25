@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "EasyEDA 网关（嘉立创EDA）",
+    "description": "在 DeepSeek Harness 中通过本地 Run API Gateway 操作嘉立创EDA专业版：自动连接或启动自带的网关、注册 13 个 MCP 工具和 easyeda-gateway 技能，并提供连接诊断。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

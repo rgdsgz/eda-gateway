@@ -1,0 +1,65 @@
+{
+  "name": "dsh-eda-gateway",
+  "version": "0.2.0",
+  "description": "Use JLCEDA / EasyEDA Pro from DeepSeek Harness through the local Run API Gateway: automatic MCP setup, bundled gateway bridge and connection diagnostics.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "icon": "./icon.svg",
+  "author": "dsh-eda-gateway contributors",
+  "keywords": [
+    "dsh-plugin",
+    "dsh-bundle",
+    "deepseek-harness",
+    "easyeda",
+    "jlcpcb",
+    "eda",
+    "mcp"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.5",
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rgdsgz/eda-gateway.git"
+  },
+  "homepage": "https://github.com/rgdsgz/eda-gateway#readme",
+  "bugs": {
+    "url": "https://github.com/rgdsgz/eda-gateway/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "assets",
+    "CHANGELOG.md",
+    "cordis.patch.yml",
+    "docs",
+    "icon.svg",
+    "index.js",
+    "LICENSE",
+    "locale",
+    "NOTICE",
+    "README.md",
+    "src",
+    "upstream.json"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "sync-upstream": "node scripts/sync-upstream.mjs",
+    "sync-upstream:check": "node scripts/sync-upstream.mjs --check",
+    "prepublishOnly": "npm test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

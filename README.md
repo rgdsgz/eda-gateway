@@ -1,0 +1,147 @@
+# dsh-eda-gateway
+
+在 **DeepSeek Harness (DSH)** 里通过本地 Run API Gateway 操作 **嘉立创EDA专业版**：自动连接（或按需启动）本地 `easyeda-gateway`，把 13 个 EDA 工具注册成 DSH MCP 工具，并注册一份 DSH 专属的 `easyeda-gateway` 技能。
+
+- 以 npm 包 `dsh-eda-gateway` 安装；之后在 DSH 的插件页里就能更新。
+- 无需另装 Node：启动网关时使用 DSH 自带的 Node/Electron 运行时。
+- 不写 `~/.claude/skills`，不改 Claude 的 `.claude.json`；技能用 DSH 的 `ctx.skills.register()` 只注册在 DSH 内。
+- 全部走本地回环（`127.0.0.1`），不需要远程服务或云账号。
+
+## 需要什么
+
+| 项目 | 要求 |
+| --- | --- |
+| 系统 | Windows 10/11（本插件只做 Windows） |
+| DSH | ≥ 0.3.0-rc.5 |
+| EDA | 嘉立创EDA专业版 4.1.x 系列（已在 4.1.140 验证） |
+| EDA 扩展 | 安装 [Run API Gateway 扩展](https://github.com/easyeda/eext-run-api-gateway) |
+
+安装扩展后，在 EDA 里打开 **Run API Gateway** 面板并点击 **开启桥接**。EDA 扩展只在状态面板打开时才执行任务；关掉面板会断开桥接（关设置页不受影响）。
+
+## 安装
+
+### 从 npm 安装（推荐）
+
+在 DSH 插件页的添加框里输入包名 `dsh-eda-gateway` 并确认；或者让 DSH agent 调用 `plugin_manager` 的 `install_bundle`，`target` 填 `dsh-eda-gateway`。
+
+### 从本地 checkout 安装（开发用）
+
+在 DSH 里把本仓库作为本地 bundle 安装（插件管理器 → 安装本地 bundle，或 `install_bundle` 的 `target` 指向本仓库的绝对路径）。本地路径安装**不会**出现「版本」区块，也不能使用 DSH 的「更新」按钮；它只用于开发验证。
+
+### 启用后的检查
+
+1. 启用 `eda-gateway` 插件。启用后 DSH 里会出现：
+   - MCP 服务器 `easyeda-gateway` 的 13 个工具：`mcp__easyeda-gateway__eda_context` 等（工具名前缀随 `serverName` 配置变化）；
+   - 技能 `easyeda-gateway`；
+   - 诊断工具 `eda_gateway_status`。
+2. 在 DSH 里调用 `eda_gateway_status` 确认状态（`phase: ready` 且 `eda.connected: true` 即为就绪）。
+3. 之后正常让 DSH 用 `easyeda-gateway` 技能即可，例如「用 easyeda-gateway 技能看看当前工程」。
+
+插件在启动时会：
+
+- 在状态目录里按 `endpoint.json` → `portRange` 的顺序通过 `/v1/health` 发现已运行的 `easyeda-gateway`；
+- 若没有且在 `autoStart: true` 下，把内置的 `bridge.mjs` 拷贝到状态目录，用 DSH 的运行时以分离进程启动，等待 `/v1/health` 就绪；
+- 读取 `tokens.json` 的 agent token，向 `http://127.0.0.1:<port>/mcp` 注册 `streamable-http` MCP 服务器。
+
+## 更新
+
+- 从 npm 安装的 `dsh-eda-gateway`：打开 **插件 → 已安装 → dsh-eda-gateway → 版本**，点「重新检查」，再对有新版本的条目点「更新」。这是 DSH 插件管理器自带的流程，更新后按提示重载即可。
+- 只有从 npm 注册表以包名安装的组合包才会显示「版本」区块。看不到它，说明当前是本地路径 / link / Git / tarball 安装：本地安装修改代码后让 `plugin_manager` 执行 `set_plugin`（`enabled: true`）重新加载；Git 安装走 DSH 的「发现」标签页，或卸载后改按包名安装。
+- 本插件自身不会联网检查更新，也不会下载或替换上游程序；更新只由 DSH 和 npm 完成。
+
+## 维护与发版
+
+`assets/bridge.mjs` 与 `assets/AGENT-SKILL.md` 保持上游原文；它们的版本、commit 与 SHA-256 记在 [`upstream.json`](upstream.json)。维护者的上游同步与发版流程见 [docs/RELEASING.md](docs/RELEASING.md)：
+
+```powershell
+node scripts/sync-upstream.mjs --check
+node scripts/sync-upstream.mjs --apply
+npm test
+```
+
+`package.json` 的 `version` 是本插件的版本（也是 DSH 更新时比较的版本）；`upstream.json` 的 `version` 是内置上游的版本，二者互不相等也没问题。
+
+## 配置
+
+插件配置位于 `cordis.patch.yml` 中 `eda-gateway` 行的 `config`（也可以用 DSH 的配置编辑器）。全部可选：
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `gatewayHome` | `%LOCALAPPDATA%\easyeda-gateway` | 网关状态目录（`endpoint.json` / `tokens.json` / `config.json`）。没填时也用环境变量 `EASYEDA_GATEWAY_HOME`。 |
+| `serverName` | `easyeda-gateway` | 注册给 DSH 的 MCP 服务器名。工具前缀随之变化：`mcp__<serverName>__<tool>`。 |
+| `portRange` | `[49800, 49809]` | 发现/启动网关时使用的本地端口段（最多跨 200 个端口）。 |
+| `autoStart` | `true` | 没发现已运行网关时，是否用内置 bridge 自动启动一个。 |
+| `probeTimeoutMs` | `1500` | 单次 `/v1/health` 探测超时。 |
+| `startupTimeoutMs` | `15000` | 自启网关后等待就绪的超时。 |
+| `toolLoading` | `eager` | 传给 DSH MCP 客户端的工具加载方式，可选 `eager` / `on-demand`。 |
+
+例：
+
+```yaml
+- id: eda-gateway
+  name: dsh-eda-gateway
+  config:
+    gatewayHome: C:\eda-gateway-state
+    portRange: [49800, 49809]
+```
+
+改 `serverName` 可以绕开与已有 MCP 服务器重名的冲突；改 `gatewayHome` 可让 DSH 使用独立的网关状态目录（但 EDA 扩展同一时刻只连一个网关，见下）。
+
+## 与 Claude Code 等其它 agent 共存
+
+默认情况下，本插件与上游 Run API Gateway 的默认状态目录相同（`%LOCALAPPDATA%\easyeda-gateway`），因此：
+
+- 如果 Claude Code 已经启动并配对了一个 `easyeda-gateway`，本插件会直接**接入**同一个网关（`mode: attached`），不会另起第二个；
+- 如果当前没有网关在运行，本插件才用内置 bridge 启动一个（`mode: spawned`）；
+- 本插件的技能只注册在 DSH 内部，不写 `~/.claude/skills`，也不改 Claude 的配置；
+- 停用/卸载本插件**不会**终止已运行的网关进程（它可能与其它 agent 共享）。
+
+> 限制：嘉立创EDA扩展的 Run API Gateway 同一时刻只连着一个网关（优先 `lastPort`，否则 `portRange` 里第一个响应的）。因此不要让两个网关同时监听、并期待它们都能收到 EDA 的任务。若想 DSH 用完全独立的状态目录，需要停掉其它网关后再让本插件启动，并注意 EDA 扩展会连到它发现的那个网关。
+
+## 诊断
+
+`eda_gateway_status` 会返回：
+
+- `phase`：`starting` / `connecting` / `ready` / `failed`；
+- 网关地址、模式（attached/spawned）、PID、token 是否存在；
+- `eda.connected`：EDA 扩展现阶段是否真的连着；
+- `mcp` 注册状态和 DSH 侧看到的 MCP 状态；
+- `upstream`：内置上游 `eext-run-api-gateway` 的版本与 commit（来自 `upstream.json`）；
+- `lastError` 和 `hints`（按错误码给出下一步）。
+
+支持 `{ "retry": true }` 重新探测并重试注册。常见的 `EDA_NOT_CONNECTED`：在 EDA 里打开 **Run API Gateway** 面板并点 **开启桥接**，保持面板打开即可。
+
+其它错误码：`EDA_GATEWAY_CONFIG`（配置无效）、`EDA_GATEWAY_UNAVAILABLE`（端口段无网关且自启失败）、`EDA_GATEWAY_NO_TOKEN` / `EDA_GATEWAY_UNAUTHORIZED`（状态目录的 token 缺失/无效）、`EDA_GATEWAY_MCP_REGISTER_FAILED`（DSH 侧注册失败，例如 MCP 服务器重名）。
+
+## 开发与测试
+
+无需安装依赖、无需构建（纯 Node ESM，要求 Node ≥ 20）：
+
+```powershell
+node --test test/*.test.mjs
+```
+
+测试覆盖配置校验、技能生成、网关探测与 MCP 注册、诊断工具、上游清单与同步脚本，以及一项真实集成测试：在临时状态目录 + 临时端口上启动打包的 `bridge.mjs`，确认 token 与 `/v1/status` 可用。共 30 项。
+
+仓库结构：
+
+```
+index.js             DSH 插件入口（apply / inject）
+src/config.js        配置归一化
+src/gateway.js       网关发现、探测、自启、状态查询
+src/plugin.js        插件生命周期、MCP/skill/tool 注册、诊断报告
+src/skill.js         AGENT-SKILL.md → DSH 技能注册
+src/status-tool.js   eda_gateway_status 工具定义
+src/upstream.js      upstream.json 读取（诊断显示内置上游版本）
+assets/bridge.mjs    来自 easyeda/eext-run-api-gateway 的网关（未修改）
+assets/AGENT-SKILL.md 来自 easyeda/eext-run-api-gateway 的技能（未修改）
+upstream.json        内置上游的版本 / commit / 文件 SHA-256
+scripts/             维护者脚本（sync-upstream.mjs）
+cordis.patch.yml     DSH bundle 入口
+locale/              中英文插件元数据
+docs/                插件详情文档
+```
+
+## 许可证
+
+Apache-2.0。`assets/bridge.mjs` 与 `assets/AGENT-SKILL.md` 来自 [easyeda/eext-run-api-gateway](https://github.com/easyeda/eext-run-api-gateway)（Apache-2.0；当前为 2.0.4，commit `471e4128`，完整记录见 [upstream.json](upstream.json)），详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。

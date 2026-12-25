@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to `dsh-eda-gateway` are documented here. The format is
+based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-25
+
+### Added
+
+- `upstream.json`: records the vendored upstream release (`eext-run-api-gateway`),
+  its commit and the SHA-256 of `assets/bridge.mjs` and `assets/AGENT-SKILL.md`.
+- `scripts/sync-upstream.mjs` with `--check` and `--apply` modes for maintainers.
+- `eda_gateway_status` now reports the bundled upstream version/commit.
+- `docs/RELEASING.md`: upstream sync, npm release and DSH update workflow.
+- README: install from npm and update through the DSH plugin page.
+
+### Changed
+
+- The package is publishable: `private` removed, `publishConfig` points at
+  `https://registry.npmjs.org`, `prepublishOnly` runs the test suite.
+- Author/copyright use `dsh-eda-gateway contributors`; the repository no longer
+  contains the maintainer's personal e-mail or machine-specific notes.
+- The example `gatewayHome` is now a neutral Windows path.
+
+## [0.1.0] - 2026-12-25
+
+- Initial release: automatic Run API Gateway discovery/auto-start, 13 MCP tools,
+  the DSH-only `easyeda-gateway` skill, `eda_gateway_status` diagnostics, and a
+  23-test suite including a real bridge integration test.

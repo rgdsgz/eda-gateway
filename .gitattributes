@@ -1,0 +1,6 @@
+* text=auto
+
+# These two files are vendored byte-for-byte from upstream and their SHA-256
+# pins in upstream.json are computed on the LF bytes. Never translate them.
+assets/bridge.mjs -text
+assets/AGENT-SKILL.md -text
