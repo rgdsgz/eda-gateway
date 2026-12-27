@@ -9,6 +9,22 @@
 - 不写 `~/.claude/skills`，不改 Claude 的 `.claude.json`；技能用 DSH 的 `ctx.skills.register()` 只注册在 DSH 内。
 - 全部走本地回环（`127.0.0.1`），不需要远程服务或云账号。
 
+## 效果展示
+
+以下是在 DSH 中用 `dsh-eda-gateway` 操作嘉立创EDA专业版的飞控板示例工程（FLY-FC）效果图：
+
+![效果展示：飞控板原理图功能分区](docs/images/preview-schematic-function-zones.png)
+
+*原理图功能分区：四路电机驱动、电源输入/充电与电池管理、主控最小系统、姿态传感器、无线模块、状态指示灯和电源去耦组。*
+
+![效果展示：飞控板 PCB 布局与走线](docs/images/preview-pcb-layout.png)
+
+*PCB 布局与走线：四臂外形、器件布局、双面走线与丝印。*
+
+![效果展示：飞控板 3D 预览](docs/images/preview-pcb-3d.png)
+
+*3D 预览：装配后的 PCB 立体效果。*
+
 ## 需要什么
 
 | 项目 | 要求 |
@@ -149,7 +165,7 @@ upstream.json        内置上游的版本 / commit / 文件 SHA-256
 scripts/             维护者脚本（sync-upstream.mjs）
 cordis.patch.yml     DSH bundle 入口
 locale/              中英文插件元数据
-docs/                插件详情文档
+docs/                插件详情文档与 README 截图（docs/images/）
 ```
 
 ## 许可证
