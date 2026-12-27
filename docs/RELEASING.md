@@ -52,7 +52,12 @@ npm test
    npm publish
    npm view dsh-eda-gateway version
    ```
-   若发布失败，先查明原因；不要用 `--ignore-scripts` 绕过测试。发布成功后再创建 GitHub Release（可选，以 tag 为准）。
+   若发布失败，先查明原因；不要用 `--ignore-scripts` 绕过测试。发布成功后以同一 tag 创建 GitHub Release（把对应版本的 CHANGELOG 小节作为说明）：
+   ```powershell
+   gh release create v0.2.0 --title "v0.2.0" --notes-file release-notes.md
+   ```
+
+CI：`.github/workflows/ci.yml` 在 push / PR 到 `main` 时用 `windows-latest` 跑 `npm test`（Node 20 / 22 / 24），与 `engines.node` 的 `>=20` 对应。发布前本地至少手动跑一次 `npm test`。
 
 > 发布到 npm 后不能重复使用同一个版本号；发布前确认 `npm view dsh-eda-gateway version` 与本地版本。
 

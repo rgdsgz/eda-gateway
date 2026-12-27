@@ -1,5 +1,7 @@
 # dsh-eda-gateway
 
+[![CI](https://github.com/rgdsgz/eda-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rgdsgz/eda-gateway/actions/workflows/ci.yml)
+
 在 **DeepSeek Harness (DSH)** 里通过本地 Run API Gateway 操作 **嘉立创EDA专业版**：自动连接（或按需启动）本地 `easyeda-gateway`，把 13 个 EDA 工具注册成 DSH MCP 工具，并注册一份 DSH 专属的 `easyeda-gateway-dsh` 技能。
 
 - 以 npm 包 `dsh-eda-gateway` 安装；之后在 DSH 的插件页里就能更新。
