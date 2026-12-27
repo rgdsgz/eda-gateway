@@ -22,7 +22,7 @@
 
 ## 开始之前
 
-- 系统：Windows 10/11；DSH ≥ 0.3.0-rc.5。
+- 系统：Windows 10/11；DSH 0.3.x 或 0.4.x（≥ 0.3.0-rc.5；0.2.4 已在 0.4.0-rc.1 验证）。
 - 嘉立创EDA专业版中已安装 **Run API Gateway** 扩展。
 - 在 EDA 中打开 **Run API Gateway** 面板并开启桥接，保持面板打开（关掉面板会断开连接）。面板里没收到任务时，DSH 工具会返回 `EDA_NOT_CONNECTED`。
 

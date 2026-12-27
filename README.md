@@ -14,7 +14,7 @@
 | 项目 | 要求 |
 | --- | --- |
 | 系统 | Windows 10/11（本插件只做 Windows） |
-| DSH | ≥ 0.3.0-rc.5 |
+| DSH | 0.3.x 或 0.4.x（≥ 0.3.0-rc.5；0.2.4 已在 0.4.0-rc.1 验证） |
 | EDA | 嘉立创EDA专业版 4.1.x 系列（已在 4.1.140 验证） |
 | EDA 扩展 | 安装 [Run API Gateway 扩展](https://github.com/easyeda/eext-run-api-gateway) |
 

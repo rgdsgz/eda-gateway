@@ -6,6 +6,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-27
+
+### Fixed
+
+- Declare DSH compatibility as `^0.3.0-rc.5 || ^0.4.0-rc.1` so both DSH 0.3.x
+  and 0.4.x accept the plugin. DSH 0.4.0-rc.1 rejected `0.2.3` as
+  incompatible because its `engines.dsh` only allowed 0.3.x. The DSH APIs the
+  plugin uses (`mcpManager.register`, `skills.register`, `tools.register`,
+  `ctx.effect`) still match in 0.4.0-rc.1; no runtime code changes were needed.
+
 ## [0.2.3] - 2026-12-25
 
 ### Fixed
