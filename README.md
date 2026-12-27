@@ -91,7 +91,7 @@ npm test
 
 改 `serverName` 可以绕开与已有 MCP 服务器重名的冲突；改 `gatewayHome` 可让 DSH 使用独立的网关状态目录（但 EDA 扩展同一时刻只连一个网关，见下）。
 
-## 与 Claude Code 等其它 agent 共存
+## 与其它 agent 共存，以Claude为例
 
 默认情况下，本插件与上游 Run API Gateway 的默认状态目录相同（`%LOCALAPPDATA%\easyeda-gateway`），因此：
 
