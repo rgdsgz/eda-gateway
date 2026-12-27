@@ -52,7 +52,7 @@
     "upstream.json"
   ],
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test",
     "sync-upstream": "node scripts/sync-upstream.mjs",
     "sync-upstream:check": "node scripts/sync-upstream.mjs --check",
     "prepublishOnly": "npm test"
