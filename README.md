@@ -232,4 +232,6 @@ docs/                插件详情文档与 README 截图（docs/images/）
 
 ## 许可证
 
-Apache-2.0。`assets/bridge.mjs` 与 `assets/AGENT-SKILL.md` 来自 [easyeda/eext-run-api-gateway](https://github.com/easyeda/eext-run-api-gateway)（Apache-2.0；当前为 2.1.0，commit `05b37ad1`，完整记录见 [upstream.json](upstream.json)），详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。
+GNU General Public License v3.0（`GPL-3.0-only`，全文见 [LICENSE](LICENSE)）。
+
+`assets/bridge.mjs` 与 `assets/AGENT-SKILL.md` 来自 [easyeda/eext-run-api-gateway](https://github.com/easyeda/eext-run-api-gateway)，保持 Apache-2.0 许可不变（当前为 2.1.0，commit `05b37ad1`，完整记录见 [upstream.json](upstream.json)）；Apache-2.0 与 GPLv3 兼容，其许可证副本见 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)。详见 [NOTICE](NOTICE)。

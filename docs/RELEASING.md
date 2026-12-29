@@ -39,7 +39,7 @@ npm test
    npm pack --dry-run
    git diff
    ```
-   `npm pack --dry-run` 的清单应包含 `assets/`、`CHANGELOG.md`、`cordis.patch.yml`、`docs/`、`icon.svg`、`index.js`、`LICENSE`、`locale/`、`NOTICE`、`README.md`、`src/`、`upstream.json`；不应包含 `test/`、`node_modules/`、`.git/`。
+   `npm pack --dry-run` 的清单应包含 `assets/`、`CHANGELOG.md`、`cordis.patch.yml`、`docs/`、`icon.svg`、`index.js`、`LICENSE`、`LICENSES/`、`locale/`、`NOTICE`、`README.md`、`src/`、`upstream.json`；不应包含 `test/`、`node_modules/`、`.git/`。
 4. 提交并打标签：
    ```powershell
    git add -A

@@ -6,6 +6,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **License changed from Apache-2.0 to GPL-3.0-only.** The repository's own
+  code and documentation are now under the GNU General Public License,
+  version 3; the full text is in `LICENSE`. The two bundled upstream files
+  (`assets/bridge.mjs`, `assets/AGENT-SKILL.md` from
+  easyeda/eext-run-api-gateway) are not relicensed: they remain Apache-2.0
+  and a copy of that license is kept in `LICENSES/Apache-2.0.txt`.
+  `package.json` now declares `"license": "GPL-3.0-only"`.
+
 ## [0.5.2] - 2026-12-29
 
 ### Fixed

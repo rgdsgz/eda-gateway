@@ -1,6 +1,11 @@
 dsh-eda-gateway
 Copyright 2026 dsh-eda-gateway contributors
 
+The original work of the dsh-eda-gateway contributors in this repository
+(src/, index.js, client.js, docs/, locale/, icon.svg, scripts/, test/) is
+licensed under the GNU General Public License, version 3 (GPL-3.0-only).
+See LICENSE.
+
 This product includes software developed by the easyeda project:
 
   eext-run-api-gateway
@@ -14,8 +19,8 @@ upstream.json:
   assets/bridge.mjs       <- bridge/bridge.mjs
   assets/AGENT-SKILL.md   <- bridge/AGENT-SKILL.md
 
-The plugin adds a DeepSeek Harness specific preface and server-name-prefixed
-tool names to the skill content at registration time. The rest of this
-repository (src/, index.js, docs/, locale/, icon.svg, scripts/, test/) is
-original work of the dsh-eda-gateway contributors, also licensed under the
-Apache License, Version 2.0.
+These two bundled files remain under the Apache License, Version 2.0 (a copy
+of that license is in LICENSES/Apache-2.0.txt); they are not relicensed.
+Apache-2.0 is compatible with GPLv3. The plugin adds a DeepSeek Harness
+specific preface and server-name-prefixed tool names to the skill content at
+registration time.
