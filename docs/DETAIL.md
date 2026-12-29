@@ -22,9 +22,17 @@ Connect a local **Run API Gateway** to DeepSeek Harness without hand-writing MCP
 
 When several EDA windows are open, `/v1/status` lists them all. MCP tools accept an optional `window` target (client id, project name or project UUID); with a single window it can be omitted. While one window is running a task, new tasks queue instead of failing the whole gateway.
 
+## Host-side compatibility fixes (0.5.1)
+
+The bundled [`assets/bridge.mjs`](../assets/bridge.mjs) stays byte-for-byte upstream. A gateway started by this plugin deploys a copy in its state directory with a short bootstrap appended and `bridge-runtime.mjs` beside it. The Node host then works around two upstream problems. A gateway already started by another agent keeps its old behaviour until it is stopped and started again from the **EDA 监测** panel.
+
+- **Writes to workspace paths such as `D:\...`**: for `eda_export`, the screenshot/render actions of `eda_view`, and `eda_library.render_entry` with an absolute `path`, EDA writes to a host-provided staging file; the host then copies the finished file to the requested path and removes the staging file. Success keeps `saved: true` and reports the original `path`, `bytes`, `hostStaged: true` and a transfer warning. An existing destination without `overwrite: true` returns `SAVE_FAILED`; with it, the target is replaced. Calls without a path and the browser base64 contract are unchanged.
+- **Manageable net labels**: `eda_schematic add_net_label` now goes through EDA's Source API `sch_SourcePrimitiveAttribute.addNetLabel` and returns a real `primitiveId` (`via: "source"`). The id, project/schematic/page identity and net are persisted in `bridge-net-labels.json` in the gateway state directory, so the label remains addressable after a gateway restart. Source placement does not snap: make the label touch the wire or pin endpoint and confirm connectivity with `get_netlist`.
+- **Move and delete**: `eda_schematic move_components` accepts `{ primitiveId, x, y, rotation?, mirror? }` for tracked label ids in `items`, alone or mixed with component items. Label updates use the Source `updateNetLabel` API and return `via: "source"` with `verify: null` because they are asynchronous; wait/save and confirm with the netlist or a screenshot. The existing `delete_primitives` works with the returned id and removes its registry entry. When the Source API is unavailable on an older EDA build, the bridge falls back to the canvas API and warns that the new id is not targetable.
+
 ## Updating
 
-Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-eda-gateway → Versions** section then offers newer releases to install; DSH's plugin manager performs the update. Copies installed from a local path, Git or a tarball do not get that section, and the plugin never checks for updates by itself. Since 0.3.0 the bundled upstream is `eext-run-api-gateway` 2.1.0.
+Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-eda-gateway → Versions** section then offers newer releases to install; DSH's plugin manager performs the update. Copies installed from a local path, Git or a tarball do not get that section, and the plugin never checks for updates by itself. The bundled upstream assets have been `eext-run-api-gateway` 2.1.0 since 0.3.0; since 0.5.1 the plugin-managed deployed copy also carries the host-side compatibility fixes above.
 
 ## Before you start
 

@@ -6,6 +6,64 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
+### Fixed
+
+- **Workspace file writes on the desktop bridge.** Upstream's export, view and
+  library-render tools passed the caller's absolute Windows path straight to
+  EDA, whose sandboxed file system refused paths such as `D:\...` with
+  `SAVE_FAILED`. A gateway copy started by this plugin now redirects those
+  writes to a host-writable per-call staging file, copies the finished file to
+  the requested path from the Node host and removes the staging file. The
+  result keeps `saved: true`, reports the original `path` and byte size, marks
+  `hostStaged: true` and appends a transfer warning. Without `overwrite: true`
+  an existing destination is refused with `SAVE_FAILED`; with it, the file is
+  replaced. No-path calls and the non-desktop/base64 contract are unchanged.
+- **Net labels created by the semantic schematic tool can now be targeted.**
+  `eda_schematic add_net_label` is intercepted on the managed bridge and sent
+  through EDA's Source API with the active project/schematic/page identity, so
+  it returns a real `primitiveId` (`via: "source"`) instead of `null`. The id,
+  page identity and net are kept in `bridge-net-labels.json` in the gateway
+  state directory and survive gateway restarts. The warning notes that Source
+  placement does not snap: the label must touch a wire or pin endpoint, so
+  check connectivity with `eda_check({ action: "get_netlist" })`.
+- `eda_schematic move_components` now accepts those net-label ids in `items`
+  alongside components (each label item needs finite `x`/`y`; optional
+  `rotation`/`mirror`), uses the Source `updateNetLabel` API, and reports
+  `via: "source"` with `verify: null` because the update is asynchronous.
+  Existing semantic `delete_primitives` works with the returned id and its
+  registry entry is removed on success. If the Source API is unavailable the
+  bridge falls back to the old canvas behaviour with an explicit warning.
+
+### Changed
+
+- The bundled `assets/bridge.mjs` stays byte-for-byte upstream. When the
+  plugin spawns or restarts the gateway it deploys a per-state-directory copy
+  with a small appended bootstrap importing `bridge-runtime.mjs`. Gateways
+  started by another agent are attached to unchanged, so restart through the
+  EDA monitoring panel to activate these host-side compatibility fixes.
+- Package metadata now advertises the gateway-side write and net-label fixes.
+
+### Tests
+
+- 65 tests: the previous 57 plus 8 bridge-runtime unit tests covering host
+  staging/copy/overwrite/error cleanup, browser and no-path passthrough,
+  Source-API net-label creation with id, canvas fallback, label move/mixed
+  component movement, registry validation/restart persistence, deletion
+  cleanup and patched deployment.
+
+### Verified
+
+- Real EDA 4.1.148 desktop regression on 2026-12-29: BOM CSV and schematic PNG
+  rendered to `D:\...` with `hostStaged: true` and zero staging leftovers;
+  second BOM write without `overwrite` returned `SAVE_FAILED`, while render
+  with `overwrite: true` replaced the file. `add_net_label` returned id
+  `1a2aff91386add82`; `move_components` moved it to `(240, 220)`; after
+  `save_document`, the saved `P1.esch2` contained the label at those
+  coordinates; `delete_primitives` removed it from the saved schematic and
+  from the registry.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added

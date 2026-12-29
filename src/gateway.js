@@ -8,10 +8,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { applyBridgePatch } from './bridge-patch.js'
 
 export const GATEWAY_SERVICE = 'easyeda-gateway'
 export const BRIDGE_HOST = '127.0.0.1'
 export const BRIDGE_SCRIPT = fileURLToPath(new URL('../assets/bridge.mjs', import.meta.url))
+export const BRIDGE_RUNTIME_SCRIPT = fileURLToPath(new URL('./bridge-runtime.js', import.meta.url))
 
 export class GatewayUnavailableError extends Error {
   constructor(message, details = {}) {
@@ -382,14 +384,20 @@ export function bridgeLogPaths(gatewayHome) {
  * Uses the DSH host's own Node/Electron runtime so no separate Node install
  * is required. Never kills the service on plugin unload.
  */
-export function ensureBridgeScript(gatewayHome, scriptPath = BRIDGE_SCRIPT) {
+export function ensureBridgeScript(gatewayHome, scriptPath = BRIDGE_SCRIPT, runtimeScriptPath = BRIDGE_RUNTIME_SCRIPT) {
   const target = path.join(gatewayHome, 'bridge.mjs')
-  const source = fs.readFileSync(scriptPath)
-  let same = false
-  try {
-    same = fs.readFileSync(target).equals(source)
-  } catch {}
-  if (!same) fs.writeFileSync(target, source)
+  const source = Buffer.from(applyBridgePatch(fs.readFileSync(scriptPath, 'utf8')))
+  const writeIfChanged = (file, bytes) => {
+    let same = false
+    try {
+      same = fs.readFileSync(file).equals(bytes)
+    } catch {}
+    if (!same) fs.writeFileSync(file, bytes)
+  }
+  // The vendored upstream bridge stays pristine. Only the deployed copy in
+  // the state directory gets the host compatibility bootstrap + runtime.
+  writeIfChanged(target, source)
+  writeIfChanged(path.join(gatewayHome, 'bridge-runtime.mjs'), fs.readFileSync(runtimeScriptPath))
   return target
 }
 

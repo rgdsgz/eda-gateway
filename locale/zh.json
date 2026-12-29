@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "EasyEDA 网关（嘉立创EDA）",
-    "description": "在 DeepSeek Harness 中通过本地 Run API Gateway 操作嘉立创EDA专业版：自动连接或启动自带的网关、注册 13 个 MCP 工具和 easyeda-gateway-dsh 技能，提供连接诊断与可拖动、可缩放的 DSH 内悬浮监测面板，并可在面板内安全启动或终止本地网关。",
+    "description": "在 DeepSeek Harness 中通过本地 Run API Gateway 操作嘉立创EDA专业版：自动连接或启动自带的网关、注册 13 个 MCP 工具和 easyeda-gateway-dsh 技能，提供连接诊断与可拖动、可缩放的 DSH 内悬浮监测面板，并可在面板内安全启动或终止本地网关；网关侧修复了导出/渲染写工作区路径失败，以及语义新增的原理图网络标签没有 ID、无法移动或清理的问题。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

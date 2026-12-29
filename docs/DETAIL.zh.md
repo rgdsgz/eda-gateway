@@ -22,9 +22,17 @@
 
 EDA 扩展有多开窗口时，`/v1/status` 会列出全部窗口；MCP 工具可加 `window` 参数（clientId、工程名或工程 UUID）指定目标。只开一个窗口时无需传。某个窗口正在执行任务时，新任务会进入队列等待，而不是整体返回「EDA 忙」。
 
+## 主机侧兼容修复（0.5.1）
+
+内置 [`assets/bridge.mjs`](../assets/bridge.mjs) 仍是上游原文。由本插件启动的网关会在状态目录的部署副本末尾追加引导代码并加载同目录的 `bridge-runtime.mjs`，在 Node 宿主侧修正以下问题；其它 agent 已启动的旧进程需在「EDA 监测」面板终止并重新启动后才会带补丁。
+
+- **写入 D:\ 等工作区路径**：带绝对 `path` 的 `eda_export`、`eda_view` 的截图/渲染动作和 `eda_library.render_entry`，由 EDA 先写宿主提供的临时暂存文件，写完再由宿主复制到请求路径并清理暂存文件。成功返回 `saved: true`、原始 `path`、`bytes`、`hostStaged: true` 与传输说明警告；目标已存在且没有 `overwrite: true` 时返回 `SAVE_FAILED`，不会覆盖。无路径调用及浏览器版 base64 契约不变。
+- **可操作的网络标签**：`eda_schematic add_net_label` 改走 EDA Source 层 `sch_SourcePrimitiveAttribute.addNetLabel`，返回真实 `primitiveId`（`via: "source"`）。ID、工程/原理图/图页身份与网络名持久化在网关状态目录的 `bridge-net-labels.json`，重启后仍可操作。Source 放置不会自动吸附，须让标签端点落在导线/引脚上并用 `get_netlist` 核对连接。
+- **移动与删除**：`eda_schematic move_components` 的 `items` 可以直接写 `{ primitiveId, x, y, rotation?, mirror? }`，也可与元件项混排；标签项走 Source 层 `updateNetLabel`，返回 `via: "source"`、`verify: null`，稍等或保存后用网表/截图确认。原有的 `delete_primitives` 可用返回的 ID 删除标签并清理登记。旧版 EDA 无 Source API 时回退到 canvas 并提示 ID 不可用。
+
 ## 更新
 
-从 npm 包 `dsh-eda-gateway` 安装后，在 DSH 的 **插件 → 已安装 → dsh-eda-gateway → 版本** 区块里可以检查并安装更新；更新由 DSH 的插件管理器完成，本插件不自行联网。从本地路径、Git 或 tarball 安装的副本不会显示版本区块。内置上游自 0.3.0 起为 `eext-run-api-gateway` 2.1.0。
+从 npm 包 `dsh-eda-gateway` 安装后，在 DSH 的 **插件 → 已安装 → dsh-eda-gateway → 版本** 区块里可以检查并安装更新；更新由 DSH 的插件管理器完成，本插件不自行联网。从本地路径、Git 或 tarball 安装的副本不会显示版本区块。内置上游资产自 0.3.0 起为 `eext-run-api-gateway` 2.1.0；0.5.1 起插件管理的部署副本会附带上述宿主侧兼容修复。
 
 ## 开始之前
 

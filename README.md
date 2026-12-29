@@ -10,6 +10,7 @@
 - 内置的上游 `eext-run-api-gateway` 2.1.0 支持多 EDA 窗口：工具可传 `window` 选择目标工程/窗口，忙碌窗口不会再让整个网关拒绝任务。
 - 「EDA 监测」面板底部可以直接「启动网关」，或在**二次确认**后「终止网关」并释放端口；终止时自动注销 MCP，之后仍可一键重启，无需去任务管理器找进程。
 - 「EDA 监测」是悬浮窗：拖动标题栏即可移动，拖任意边缘或角落可缩放大小，双击标题栏恢复默认；位置与大小会自动记住，并始终限制在 DSH 窗口内（缩小窗口时自动收回，不会跑到窗口外）。
+- 由本插件管理的网关自带两项主机侧兼容修复：导出/渲染可以直接写入 `D:\...` 等工作区路径；语义新增的原理图网络标签会返回真实 ID，并可用 `move_components` 移动、用 `delete_primitives` 删除（详见下文）。
 - 全部走本地回环（`127.0.0.1`），不需要远程服务或云账号。
 
 ## 效果展示
@@ -88,6 +89,37 @@ npm test
 ```
 
 `package.json` 的 `version` 是本插件的版本（也是 DSH 更新时比较的版本）；`upstream.json` 的 `version` 是内置上游的版本，二者互不相等也没问题。
+
+## 主机侧兼容修复（网关写盘与网络标签）
+
+内置的 [`assets/bridge.mjs`](assets/bridge.mjs) 仍是上游原文。由本插件**启动或重启**的网关在状态目录部署副本时会追加一小段引导代码并带上 `bridge-runtime.mjs`，在 Node 宿主侧修正两个上游问题；不会改动上游资产，也不要求升级 EDA 扩展。若你接入的是其它 agent 早已启动的未打补丁网关，先在「EDA 监测」面板终止网关，再点「启动网关」即可让兼容修复生效。
+
+### 导出 / 渲染写入工作区路径
+
+适用于带绝对 `path` 的 `eda_export`（例如 `export_bom` 等文件导出）、`eda_view` 的 `take_screenshot` / `take_screenshot_3d` / `render_page`，以及 `eda_library` 的 `render_entry`。
+
+- EDA 沙箱不能直接写 `D:\...` 等工作区路径。网关会把本次调用重定向到 Node 宿主可写的临时暂存文件（`%TEMP%\dsh-eda-gateway-handoff\eda-*.ext`），等待 EDA 真正写完后再由宿主复制到请求的路径，并清理暂存文件。
+- 成功结果保留 `saved: true`，`path` 是请求的原始路径，另带 `hostStaged: true`、`bytes` 和一条说明传输过程的 `warnings`。
+- 目标已存在且未传 `overwrite: true` 时返回 `SAVE_FAILED`，不会覆盖；传 `overwrite: true` 才替换目标文件。
+- 不传 `path` 的调用、浏览器版返回 base64 的约定保持不变；桌面版带 `path` 时最终由宿主写入的是当前工作区可达的真实文件。
+
+### 原理图网络标签：可查 ID、可移动、可删除
+
+- `eda_schematic` 的 `add_net_label({ net, x, y })` 改由 EDA 的 Source 层 API `sch_SourcePrimitiveAttribute.addNetLabel` 创建，使用当前工程 / 原理图 / 图页身份，返回真实 `primitiveId`、`created: true`、`via: "source"`。不再出现「标签已创建但 ID 为 `null`」的问题。
+- **不自动吸附**：坐标不落在导线或引脚端点上时只是「放在那里」，不一定让元件脚接入该网络。请用 `eda_check({ action: "get_netlist" })` 确认电气连接。
+- 返回的 ID 会连同工程身份与网络名记录在网关状态目录的 `bridge-net-labels.json`，重启网关后仍可继续操作。该文件失败不会把已成功的创建/移动改判为工具错误。
+- 移动：把网络标签 ID 作为 `items` 放进原有的 `eda_schematic move_components`，每个标签项需要有限数值的 `x`、`y`，可选 `rotation`、`mirror`：
+
+  ```json
+  {
+    "action": "move_components",
+    "items": [{ "primitiveId": "1a2aff91386add82", "x": 240, "y": 220 }]
+  }
+  ```
+
+  支持只移动标签，也支持在同一个 `items` 列表里混合元件与标签。实现调用 Source 层 `updateNetLabel`，结果里 `via: "source"`、`verify: null`（Source 更新异步，保存并稍等后可用网表、截图或重新读取确认）。若同一批里前面的项已应用而某项失败，错误消息会明确提示。
+- 删除：沿用 `eda_schematic delete_primitives({ primitiveIds: [id] })`；成功后该 ID 会从登记表移除，登记表只保存仍需移动/更新的标签。
+- 旧版 EDA 没有 Source API 或 Source 调用失败时，会回退到上游 canvas 行为，并在 `warnings` 中明确提示这次标签没有可操作的 ID；建议升级 EDA 后重试。
 
 ## 配置
 
@@ -173,7 +205,7 @@ DSH 合并技能时按名字覆盖：作用域层（例如 Skills Manager 从 Cl
 node --test test/*.test.mjs
 ```
 
-测试覆盖配置校验、技能生成、网关探测与 MCP 注册、诊断工具（含多窗口与旧版 `consumer` 兼容、非 consumer 运维连接不误计为 EDA 窗口）、开发者工具数据路由（不含 token 的快照、运维接口使用 panel 令牌、缺少令牌时的降级、活动/日志失败降级、重试/启动/终止、404/405）、panel 令牌读取、网关启停（进程命令行校验、拒绝未验证进程、已退出清理、超时、端口仍占用、自动核对与手动启动、终止后注销 MCP 再重启）、上游清单与同步脚本，以及一项真实集成测试：在临时状态目录 + 临时端口上启动打包的 `bridge.mjs`，确认 token 与 `/v1/status` 可用，再执行真实的 `stopGateway` 终止并确认端口释放。共 48 项。
+测试覆盖配置校验、技能生成、网关探测与 MCP 注册、诊断工具（含多窗口与旧版 `consumer` 兼容、非 consumer 运维连接不误计为 EDA 窗口）、开发者工具数据路由（不含 token 的快照、运维接口使用 panel 令牌、缺少令牌时的降级、活动/日志失败降级、重试/启动/终止、404/405）、panel 令牌读取、网关启停（进程命令行校验、拒绝未验证进程、已退出清理、超时、端口仍占用、自动核对与手动启动、终止后注销 MCP 再重启）、悬浮面板布局、上游清单与同步脚本，以及一项真实集成测试：在临时状态目录 + 临时端口上启动打包的 `bridge.mjs`，确认 token 与 `/v1/status` 可用，再执行真实的 `stopGateway` 终止并确认端口释放。另有 8 项网关宿主兼容层单测：写盘暂存 / 复制 / 覆盖 / 失败清理 / 浏览器与无路径透传、Source 层网络标签创建返回 ID、canvas 回退、标签移动与混合批量移动、登记表校验与重启恢复、删除清理及补丁部署。共 65 项。
 
 仓库结构：
 
@@ -182,6 +214,8 @@ index.js             DSH 插件入口（apply / inject）
 client.js            DSH 客户端扩展（右上角监测按钮与悬浮面板）
 src/config.js        配置归一化
 src/gateway.js       网关发现、探测、自启、状态查询、安全启停
+src/bridge-patch.js  给部署副本追加宿主兼容引导（不改内置上游原文）
+src/bridge-runtime.js 宿主兼容层：写盘转发、Source 层网络标签创建/移动
 src/plugin.js        插件生命周期、MCP/skill/tool 注册、诊断报告、遥测聚合
 src/devtools.js      开发者工具同源 HTTP 路由（快照 / 重试 / 启动 / 终止）
 src/skill.js         AGENT-SKILL.md → DSH 技能注册
