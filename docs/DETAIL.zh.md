@@ -9,14 +9,14 @@
 3. **注册 MCP**：读取 `tokens.json` 的 agent token，向 `http://127.0.0.1:<port>/mcp` 注册名为 `easyeda-gateway` 的 MCP 服务器。
 4. **注册技能**：把打包的 `AGENT-SKILL.md` 注册为 DSH 运行时技能 `easyeda-gateway-dsh`，只存在 DSH 内（不写 `~/.claude/skills`，不改 Claude 配置）。
 5. **连接诊断**：提供 `eda_gateway_status` 工具。状态不健康时会给出下一步提示，也可以 `{ "retry": true }` 重新探测。
-6. **开发者工具与网关启停**：在对话页右上角注册「EDA 监测」按钮，打开悬浮面板实时查看网关、EDA 窗口、任务活动与 bridge 日志（数据经宿主侧受保护的同源路由提供，token 不下发浏览器）。面板底部可以直接「启动网关」，或在二次确认后「终止网关」：终止前会核对进程命令行确实指向当前状态目录的 `bridge.mjs`，发送 `SIGTERM` 并等待进程退出、端口释放，再注销 MCP 并把状态切到 `stopped`；保留 tokens/config/日志，可随时一键重启。上游只允许已配对面板的 panel 令牌访问 `/v1/activity` 与 `/v1/logs`，宿主读取 `tokens.json` 中的一个 panel 令牌仅用于这两个运维接口，agent 令牌仍只用于 `/v1/status` 与 MCP；令牌不会进入诊断报告、快照或日志。窗口列表只保留可调度 EDA 窗口（`consumer === true`），扩展状态面板等非 consumer 运维连接不计数、不展示。
+6. **开发者工具与网关启停**：在对话页右上角注册「EDA 监测」按钮，打开悬浮窗实时查看网关、EDA 窗口、任务活动与 bridge 日志（数据经宿主侧受保护的同源路由提供，token 不下发浏览器）。悬浮窗可拖动标题栏移动、拖八条边/四个角缩放（最小 420×320），双击标题栏恢复默认；位置与大小保存在 localStorage，移动、缩放或 DSH 窗口尺寸变化时都会夹紧在 DSH 视口内并预留标题栏安全区，窄于 580px 时切换为紧凑布局。面板底部可以直接「启动网关」，或在二次确认后「终止网关」：终止前会核对进程命令行确实指向当前状态目录的 `bridge.mjs`，发送 `SIGTERM` 并等待进程退出、端口释放，再注销 MCP 并把状态切到 `stopped`；保留 tokens/config/日志，可随时一键重启。上游只允许已配对面板的 panel 令牌访问 `/v1/activity` 与 `/v1/logs`，宿主读取 `tokens.json` 中的一个 panel 令牌仅用于这两个运维接口，agent 令牌仍只用于 `/v1/status` 与 MCP；令牌不会进入诊断报告、快照或日志。窗口列表只保留可调度 EDA 窗口（`consumer === true`），扩展状态面板等非 consumer 运维连接不计数、不展示。
 
 ## 安装后你会得到
 
 - 13 个 MCP 工具：`mcp__easyeda-gateway__eda_context`、`..._eda_api`、`..._eda_project`、`..._eda_library`、`..._eda_call`、`..._eda_script`、`..._eda_pcb`、`..._eda_schematic`、`..._eda_check`、`..._eda_export`、`..._eda_task`、`..._eda_view`、`..._eda_order`；
 - 技能 `easyeda-gateway-dsh`（DSH 的技能按作用域层同名覆盖全局层，改用独立名字可避开 Claude Code / Skills Manager 里同名 `easyeda-gateway` 技能的遮挡）；
 - 工具 `eda_gateway_status`。
-- 对话页右上角「EDA 监测」按钮与实时监测面板（概览 / 活动 / 日志，2 秒轮询，支持刷新、重试连接、启动网关与二次确认终止网关）。
+- 对话页右上角「EDA 监测」按钮与可拖动、可缩放的实时监测悬浮窗（概览 / 活动 / 日志，2 秒轮询；支持刷新、重试连接、启动网关与二次确认终止网关；自动记忆位置与大小并随 DSH 窗口收缩夹紧）。
 
 ## 多窗口（内置上游 2.1.0）
 

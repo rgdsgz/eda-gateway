@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-eda-gateway',
   factory(require) {
     const React = require('react')
-    const { useState, useEffect, useCallback } = React
+    const { useState, useEffect, useCallback, useRef } = React
     const h = React.createElement
 
     const API_BASE = '/api/eda-gateway/devtools'
@@ -193,11 +193,140 @@ window.__ModuleLoader__.load({
       return level === 'warning' ? 'warn' : level
     }
 
+    /* -------------------------- floating panel geometry ---------------------- */
+    // The panel is a true floating window clamped to the DSH viewport: it can be
+    // dragged by its header, resized from every edge/corner, and always shrinks
+    // back inside the viewport when the DSH window gets smaller.
+    const PANEL_STORAGE_KEY = 'dsh-eda-gateway.devtools-panel.rect.v1'
+    const PANEL_MARGIN = 8
+    const PANEL_TOP_MARGIN = 48
+    const PANEL_DEFAULT_WIDTH = 600
+    const PANEL_DEFAULT_HEIGHT = 720
+    const PANEL_DEFAULT_TOP = 76
+    const PANEL_DEFAULT_RIGHT = 16
+    const PANEL_MIN_WIDTH = 420
+    const PANEL_MIN_HEIGHT = 320
+    const PANEL_COMPACT_WIDTH = 580
+    const RESIZE_HANDLES = [
+      ['n', '调整窗口大小：上边缘'],
+      ['s', '调整窗口大小：下边缘'],
+      ['e', '调整窗口大小：右边缘'],
+      ['w', '调整窗口大小：左边缘'],
+      ['ne', '调整窗口大小：右上角'],
+      ['nw', '调整窗口大小：左上角'],
+      ['se', '调整窗口大小：右下角'],
+      ['sw', '调整窗口大小：左下角'],
+    ]
+    function clampNumber(value, min, max) {
+      return Math.min(Math.max(value, min), max)
+    }
+    function safeViewport(viewport) {
+      const width = Number(viewport?.width)
+      const height = Number(viewport?.height)
+      return {
+        width: Number.isFinite(width) && width > 0 ? Math.floor(width) : 0,
+        height: Number.isFinite(height) && height > 0 ? Math.floor(height) : 0,
+      }
+    }
+    function parseStoredRect(raw) {
+      if (raw == null || raw === '') return null
+      try {
+        const value = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (!value || typeof value !== 'object') return null
+        const rect = { x: value.x, y: value.y, width: value.width, height: value.height }
+        for (const key of ['x', 'y', 'width', 'height']) {
+          if (typeof rect[key] !== 'number' || !Number.isFinite(rect[key])) return null
+        }
+        if (rect.width <= 0 || rect.height <= 0) return null
+        return rect
+      } catch {
+        return null
+      }
+    }
+    function clampRect(rect, viewport) {
+      const view = safeViewport(viewport)
+      const availableWidth = Math.max(0, view.width - PANEL_MARGIN * 2)
+      const availableHeight = Math.max(0, view.height - PANEL_TOP_MARGIN - PANEL_MARGIN)
+      const minWidth = Math.min(PANEL_MIN_WIDTH, availableWidth)
+      const minHeight = Math.min(PANEL_MIN_HEIGHT, availableHeight)
+      const input =
+        rect &&
+        ['x', 'y', 'width', 'height'].every((key) => typeof rect[key] === 'number' && Number.isFinite(rect[key]))
+          ? rect
+          : null
+      const desiredWidth = input ? input.width : Math.min(PANEL_DEFAULT_WIDTH, availableWidth)
+      const desiredHeight = input ? input.height : Math.min(PANEL_DEFAULT_HEIGHT, availableHeight)
+      const width = Math.round(clampNumber(desiredWidth, minWidth, availableWidth))
+      const height = Math.round(clampNumber(desiredHeight, minHeight, availableHeight))
+      const maxX = Math.max(PANEL_MARGIN, view.width - PANEL_MARGIN - width)
+      const maxY = Math.max(PANEL_TOP_MARGIN, view.height - PANEL_MARGIN - height)
+      const desiredX = input ? input.x : view.width - width - PANEL_DEFAULT_RIGHT
+      const desiredY = input ? input.y : PANEL_DEFAULT_TOP
+      return {
+        x: Math.round(clampNumber(desiredX, Math.min(PANEL_MARGIN, maxX), maxX)),
+        y: Math.round(clampNumber(desiredY, Math.min(PANEL_TOP_MARGIN, maxY), maxY)),
+        width,
+        height,
+      }
+    }
+    function defaultRect(viewport) {
+      return clampRect(null, viewport)
+    }
+    function moveRect(rect, dx, dy, viewport) {
+      const base = clampRect(rect, viewport)
+      return clampRect({ ...base, x: base.x + dx, y: base.y + dy }, viewport)
+    }
+    function resizeRect(rect, direction, dx, dy, viewport) {
+      const base = clampRect(rect, viewport)
+      const dir = String(direction || '').toLowerCase()
+      if (!['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].includes(dir)) return base
+      const view = safeViewport(viewport)
+      const availableWidth = Math.max(0, view.width - PANEL_MARGIN * 2)
+      const availableHeight = Math.max(0, view.height - PANEL_TOP_MARGIN - PANEL_MARGIN)
+      const minWidth = Math.min(PANEL_MIN_WIDTH, availableWidth)
+      const minHeight = Math.min(PANEL_MIN_HEIGHT, availableHeight)
+      const maxRight = Math.max(PANEL_MARGIN, view.width - PANEL_MARGIN)
+      const maxBottom = Math.max(PANEL_TOP_MARGIN, view.height - PANEL_MARGIN)
+      let left = base.x
+      let top = base.y
+      let right = base.x + base.width
+      let bottom = base.y + base.height
+      if (dir.includes('e')) right = clampNumber(right + dx, left + minWidth, maxRight)
+      if (dir.includes('w')) left = clampNumber(left + dx, PANEL_MARGIN, right - minWidth)
+      if (dir.includes('s')) bottom = clampNumber(bottom + dy, top + minHeight, maxBottom)
+      if (dir.includes('n')) top = clampNumber(top + dy, PANEL_TOP_MARGIN, bottom - minHeight)
+      return { x: Math.round(left), y: Math.round(top), width: Math.round(right - left), height: Math.round(bottom - top) }
+    }
+    function rectsEqual(a, b) {
+      return Boolean(a && b) && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+    }
+    function readViewport() {
+      return { width: window.innerWidth, height: window.innerHeight }
+    }
+    function readStoredPanelRect() {
+      try {
+        return parseStoredRect(window.localStorage.getItem(PANEL_STORAGE_KEY))
+      } catch {
+        return null
+      }
+    }
+    function storePanelRect(rect) {
+      try {
+        window.localStorage.setItem(PANEL_STORAGE_KEY, JSON.stringify(rect))
+      } catch {
+        // localStorage may be unavailable in hardened webviews; layout still works in memory.
+      }
+    }
+
     /* ------------------------------- styles --------------------------------- */
     const CSS = `
 .edagw-panel,.edagw-panel *{box-sizing:border-box}
-.edagw-panel{position:fixed;top:76px;right:16px;width:min(600px,calc(100vw - 24px));height:min(720px,calc(100vh - 96px));display:flex;flex-direction:column;overflow:hidden;border-radius:18px;border:1px solid rgba(255,255,255,.11);background:linear-gradient(180deg,#1b1b27 0%,#14141c 100%);color:#e9e9f4;box-shadow:0 28px 80px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.35);z-index:2147483000;font-family:ui-sans-serif,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:13px;line-height:1.4;animation:edagw-in .18s ease-out}
-.edagw-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 14px 14px 18px;border-bottom:1px solid rgba(255,255,255,.08);background:linear-gradient(120deg,rgba(124,92,255,.28),rgba(56,189,248,.08) 58%,rgba(0,0,0,0) 100%)}
+.edagw-panel{position:fixed;display:flex;flex-direction:column;overflow:hidden;border-radius:18px;border:1px solid rgba(255,255,255,.11);background:linear-gradient(180deg,#1b1b27 0%,#14141c 100%);color:#e9e9f4;box-shadow:0 28px 80px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.35);z-index:2147483000;font-family:ui-sans-serif,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:13px;line-height:1.4;animation:edagw-in .18s ease-out}
+.edagw-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 14px 14px 18px;border-bottom:1px solid rgba(255,255,255,.08);background:linear-gradient(120deg,rgba(124,92,255,.28),rgba(56,189,248,.08) 58%,rgba(0,0,0,0) 100%);cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
+.edagw-panel.edagw-dragging .edagw-head{cursor:grabbing}
+.edagw-panel.edagw-dragging,.edagw-panel.edagw-resizing{user-select:none;-webkit-user-select:none}
+.edagw-grip{flex:none;align-self:stretch;width:8px;border-radius:4px;opacity:.48;background-image:radial-gradient(circle,rgba(255,255,255,.62) 1px,transparent 1.35px);background-size:4px 5px;background-position:center;transition:opacity .15s}
+.edagw-head:hover .edagw-grip{opacity:.9}
 .edagw-brand{display:flex;align-items:center;gap:11px;min-width:0}
 .edagw-logo{width:36px;height:36px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:11px;background:linear-gradient(135deg,#8b5cf6,#38bdf8);color:#fff;font-size:11px;font-weight:800;letter-spacing:.03em;box-shadow:0 4px 14px rgba(124,92,255,.38)}
 .edagw-title{font-size:14.5px;font-weight:650;letter-spacing:.01em;color:#f4f4fb;line-height:1.25;white-space:nowrap}
@@ -278,7 +407,7 @@ window.__ModuleLoader__.load({
 .edagw-logline.edagw-log-error{color:#f87171}
 .edagw-logts{color:#62627f}
 .edagw-loglv{font-weight:600}
-.edagw-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px 10px 18px;border-top:1px solid rgba(255,255,255,.075);background:rgba(0,0,0,.2)}
+.edagw-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 24px 10px 18px;border-top:1px solid rgba(255,255,255,.075);background:rgba(0,0,0,.2)}
 .edagw-foot-left{display:flex;align-items:center;gap:7px;min-width:0;font-size:11px;color:#9999b4;white-space:nowrap}
 .edagw-foot-time{color:#6f6f8c}
 .edagw-foot-right{display:flex;align-items:center;gap:6px;flex:none}
@@ -295,10 +424,24 @@ window.__ModuleLoader__.load({
 .edagw-btn:disabled:hover{background:rgba(255,255,255,.045);color:#d0d0e4}
 .edagw-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:80px 0;color:#8f8fab;font-size:12px}
 .edagw-loading-ring{width:22px;height:22px;border-radius:50%;border:2px solid rgba(139,92,246,.25);border-top-color:#8b5cf6;animation:edagw-spin .8s linear infinite}
+.edagw-resize{position:absolute;z-index:6;touch-action:none;user-select:none;-webkit-user-select:none}
+.edagw-resize:hover{background-color:rgba(139,92,246,.22)}
+.edagw-resize-n{top:0;left:14px;right:14px;height:6px;cursor:ns-resize}
+.edagw-resize-s{bottom:0;left:14px;right:14px;height:6px;cursor:ns-resize}
+.edagw-resize-e{right:0;top:14px;bottom:14px;width:6px;cursor:ew-resize}
+.edagw-resize-w{left:0;top:14px;bottom:14px;width:6px;cursor:ew-resize}
+.edagw-resize-ne{top:0;right:0;width:14px;height:14px;cursor:nesw-resize}
+.edagw-resize-nw{top:0;left:0;width:14px;height:14px;cursor:nwse-resize}
+.edagw-resize-sw{bottom:0;left:0;width:14px;height:14px;cursor:nesw-resize}
+.edagw-resize-se{right:0;bottom:0;width:24px;height:24px;cursor:nwse-resize;background-image:linear-gradient(135deg,transparent 0 52%,rgba(255,255,255,.34) 52% 56%,transparent 56% 64%,rgba(255,255,255,.24) 64% 68%,transparent 68% 76%,rgba(255,255,255,.16) 76% 80%,transparent 80%)}
+.edagw-panel.edagw-compact .edagw-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.edagw-panel.edagw-compact .edagw-subtitle{display:none}
+.edagw-panel.edagw-compact .edagw-foot{justify-content:flex-end;flex-wrap:wrap;row-gap:6px;padding-left:12px}
+.edagw-panel.edagw-compact .edagw-foot-left{display:none}
+.edagw-panel.edagw-compact .edagw-foot-right{flex-wrap:wrap;justify-content:flex-end;max-width:100%}
 @keyframes edagw-in{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
 @keyframes edagw-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes edagw-spin{to{transform:rotate(360deg)}}
-@media (max-width:640px){.edagw-panel{top:8px;right:8px;width:calc(100vw - 16px);height:calc(100vh - 16px)}.edagw-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.edagw-subtitle{display:none}}
 @media (prefers-reduced-motion:reduce){.edagw-panel{animation:none}.edagw-pulse{animation:none}.edagw-loading-ring{animation:none}}
 `
 
@@ -623,6 +766,11 @@ window.__ModuleLoader__.load({
       const [busyAction, setBusyAction] = useState(null)
       const [confirmStop, setConfirmStop] = useState(false)
       const [tab, setTab] = useState('overview')
+      const [rect, setRect] = useState(() => clampRect(readStoredPanelRect(), readViewport()))
+      const [gestureMode, setGestureMode] = useState(null)
+      const rectRef = useRef(rect)
+      const gestureRef = useRef(null)
+      const lastHeaderTapRef = useRef(null)
 
       const fetchSnapshot = useCallback(async (signal) => {
         try {
@@ -674,6 +822,33 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer)
       }, [confirmStop])
 
+      useEffect(() => {
+        rectRef.current = rect
+      }, [rect])
+
+      useEffect(() => {
+        const handleViewportChange = () => {
+          const current = rectRef.current
+          const next = clampRect(current, readViewport())
+          if (!rectsEqual(current, next)) {
+            rectRef.current = next
+            setRect(next)
+          }
+        }
+        handleViewportChange()
+        window.addEventListener('resize', handleViewportChange)
+        window.visualViewport?.addEventListener('resize', handleViewportChange)
+        return () => {
+          window.removeEventListener('resize', handleViewportChange)
+          window.visualViewport?.removeEventListener('resize', handleViewportChange)
+        }
+      }, [])
+
+      useEffect(() => {
+        const timer = setTimeout(() => storePanelRect(rect), 120)
+        return () => clearTimeout(timer)
+      }, [rect])
+
       const manualRefresh = useCallback(async (url, method, action = 'refresh') => {
         if (busy) return
         setBusy(true)
@@ -705,6 +880,88 @@ window.__ModuleLoader__.load({
       }, [busy])
 
       if (!open) return null
+
+      function beginGesture(event, mode, direction = '') {
+        if (event.button !== undefined && event.button !== 0) return
+        if (event.isPrimary === false) return
+        // The title bar is already user-select:none. Keep its default mouse
+        // events so the native double-click that resets the panel still fires.
+        if (mode === 'resize') event.preventDefault()
+        event.stopPropagation()
+        gestureRef.current = {
+          pointerId: event.pointerId,
+          mode,
+          direction,
+          startX: event.clientX,
+          startY: event.clientY,
+          rect: rectRef.current,
+          lastRect: null,
+        }
+        try {
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        } catch {}
+        setGestureMode(mode === 'move' ? 'move' : `resize-${direction}`)
+      }
+
+      function handleGestureMove(event) {
+        const gesture = gestureRef.current
+        if (!gesture || gesture.pointerId !== event.pointerId) return
+        event.preventDefault()
+        const dx = event.clientX - gesture.startX
+        const dy = event.clientY - gesture.startY
+        const viewport = readViewport()
+        const next =
+          gesture.mode === 'move'
+            ? moveRect(gesture.rect, dx, dy, viewport)
+            : resizeRect(gesture.rect, gesture.direction, dx, dy, viewport)
+        gesture.lastRect = next
+        rectRef.current = next
+        setRect(next)
+      }
+
+      function endGesture(event) {
+        const gesture = gestureRef.current
+        if (!gesture || (event?.pointerId !== undefined && gesture.pointerId !== event.pointerId)) return
+        gestureRef.current = null
+        setGestureMode(null)
+        try {
+          event?.currentTarget?.releasePointerCapture?.(gesture.pointerId)
+        } catch {}
+        if (gesture.lastRect) storePanelRect(gesture.lastRect)
+      }
+
+      function resetPanelRect() {
+        lastHeaderTapRef.current = null
+        const next = defaultRect(readViewport())
+        rectRef.current = next
+        setRect(next)
+        storePanelRect(next)
+      }
+
+      function handleHeadPointerDown(event) {
+        const target = event.target
+        if (target && typeof target.closest === 'function' && target.closest('button')) return
+        const now = Date.now()
+        const previous = lastHeaderTapRef.current
+        if (
+          previous &&
+          now - previous.time <= 900 &&
+          Math.abs(event.clientX - previous.x) <= 6 &&
+          Math.abs(event.clientY - previous.y) <= 6
+        ) {
+          event.preventDefault()
+          resetPanelRect()
+          return
+        }
+        lastHeaderTapRef.current = { time: now, x: event.clientX, y: event.clientY }
+        beginGesture(event, 'move')
+      }
+
+      function handleHeadDoubleClick(event) {
+        const target = event.target
+        if (target && typeof target.closest === 'function' && target.closest('button')) return
+        resetPanelRect()
+      }
 
       const snapshot = state.snapshot
       const info = statusMeta(snapshot, state.transportError)
@@ -840,10 +1097,32 @@ window.__ModuleLoader__.load({
         h('style', null, CSS),
         h(
           'div',
-          { className: 'edagw-panel', role: 'dialog', 'aria-label': 'EDA Gateway 开发者工具' },
+          {
+            className: `edagw-panel${rect.width < PANEL_COMPACT_WIDTH ? ' edagw-compact' : ''}${
+              gestureMode === 'move' ? ' edagw-dragging' : gestureMode ? ' edagw-resizing' : ''
+            }`,
+            role: 'dialog',
+            'aria-label': 'EDA Gateway 开发者工具',
+            style: {
+              left: `${rect.x}px`,
+              top: `${rect.y}px`,
+              width: `${rect.width}px`,
+              height: `${rect.height}px`,
+            },
+          },
           h(
             'div',
-            { className: 'edagw-head' },
+            {
+              className: 'edagw-head',
+              title: '按住拖动窗口；拖动边缘或角落调整大小；双击恢复默认',
+              onPointerDown: handleHeadPointerDown,
+              onPointerMove: handleGestureMove,
+              onPointerUp: endGesture,
+              onPointerCancel: endGesture,
+              onLostPointerCapture: endGesture,
+              onDoubleClick: handleHeadDoubleClick,
+            },
+            h('span', { className: 'edagw-grip', 'aria-hidden': true }),
             h(
               'div',
               { className: 'edagw-brand' },
@@ -964,12 +1243,38 @@ window.__ModuleLoader__.load({
               ),
             ),
           ),
+          ...RESIZE_HANDLES.map(([direction, label]) =>
+            h('div', {
+              key: `resize-${direction}`,
+              className: `edagw-resize edagw-resize-${direction}`,
+              title: label,
+              'aria-hidden': true,
+              'data-resize': direction,
+              onPointerDown: (event) => beginGesture(event, 'resize', direction),
+              onPointerMove: handleGestureMove,
+              onPointerUp: endGesture,
+              onPointerCancel: endGesture,
+              onLostPointerCapture: endGesture,
+            }),
+          ),
         ),
       )
     }
 
     return {
       inject: ['slots'],
+      __layout: {
+        PANEL_STORAGE_KEY,
+        PANEL_MARGIN,
+        PANEL_TOP_MARGIN,
+        PANEL_MIN_WIDTH,
+        PANEL_MIN_HEIGHT,
+        clampRect,
+        defaultRect,
+        moveRect,
+        resizeRect,
+        parseStoredRect,
+      },
       apply(ctx) {
         ctx.slots.inject('conversation.session.header.utilities', () =>
           ctx.slots.register(

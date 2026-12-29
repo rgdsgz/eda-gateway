@@ -6,6 +6,32 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+### Added
+
+- The **EDA 监测** panel is now a floating window that stays inside the DSH
+  viewport. Drag its title bar to move it, drag any edge or corner to resize it
+  (eight directions, minimum 420 × 320), and double-click the title bar to
+  reset it to the default position and size. The panel remembers its rectangle
+  across reloads and clamps itself automatically when the DSH window shrinks,
+  keeping a safety margin for the title bar and window controls.
+- A compact layout for panels narrower than 580 px, with the metrics arranged
+  in two columns and the action buttons kept visible.
+- Layout unit tests for default placement, viewport clamping, edge and corner
+  resizing, minimum sizes, invalid stored values and unknown resize directions.
+
+### Changed
+
+- Replaced the fixed, viewport-pinned developer-tools panel with the resizable
+  floating panel. Its header shows a drag grip and the footer exposes resize
+  handles, while the overview, activity, logs, refresh, retry, start and
+  confirmed stop controls keep working in every panel size.
+
+### Tests
+
+- 57 tests: the previous 48 plus 9 new layout tests.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added
