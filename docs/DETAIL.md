@@ -36,7 +36,7 @@ Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-e
 
 ## Before you start
 
-- Windows 10/11, DSH 0.3.x or 0.4.x (≥ 0.3.0-rc.5; 0.2.4 verified on 0.4.0-rc.1).
+- Windows 10/11, DSH 0.3.x (≥ 0.3.0-rc.5) or 0.4.x (≥ 0.4.0-rc.2; 0.5.3 verified on 0.4.0-rc.2).
 - The **Run API Gateway** extension installed in JLCEDA / EasyEDA Pro.
 - Open the Run API Gateway panel in EDA and turn the bridge on. Keep the panel open: closing it disconnects the extension. Until then DSH tools return `EDA_NOT_CONNECTED`.
 

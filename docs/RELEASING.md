@@ -9,7 +9,7 @@
 | 插件版本 | `package.json` 的 `version` | SemVer；DSH 的更新检查比较它 |
 | 内置上游版本 | `upstream.json` 的 `version` / `commit` | 记录 `assets/bridge.mjs`、`assets/AGENT-SKILL.md` 来自哪个上游提交 |
 
-二者互不相等也没问题。`engines.dsh` 是 DSH 版本范围（目前 `^0.3.0-rc.5 || ^0.4.0-rc.1`，同时支持 0.3.x 与 0.4.x），`engines.node` 是 `>=20`。
+二者互不相等也没问题。`engines.dsh` 是 DSH 版本范围（目前 `^0.3.0-rc.5 || ^0.4.0-rc.2`，同时支持 0.3.x 与 0.4.x，0.4 分支自 0.4.0-rc.2 起），`engines.node` 是 `>=20`。
 
 ## 上游有更新时
 

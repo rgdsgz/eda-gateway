@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-30
+
 ### Changed
 
 - **License changed from Apache-2.0 to GPL-3.0-only.** The repository's own
@@ -15,6 +17,28 @@ versions follow [Semantic Versioning](https://semver.org/).
   easyeda/eext-run-api-gateway) are not relicensed: they remain Apache-2.0
   and a copy of that license is kept in `LICENSES/Apache-2.0.txt`.
   `package.json` now declares `"license": "GPL-3.0-only"`.
+
+### Fixed
+
+- **DSH 0.4.0-rc.2 compatibility declared.** `engines.dsh` is now
+  `^0.3.0-rc.5 || ^0.4.0-rc.2`: the declared 0.4 range starts at
+  0.4.0-rc.2, the latest verified release candidate (0.4.0-rc.1 is no
+  longer in the declared range). DSH 0.4.0-rc.2 introduced no breaking
+  change relevant to this plugin. The host APIs it uses
+  (`mcpManager.register`, `skills.register`, `tools.register`,
+  `webServer.register`, `ctx.effect`) and the client slots
+  (`conversation.session.header.utilities`, `shell.overlay`) still match,
+  and the installed DSH upgrade guide's `v0.4.0-rc.2` section only notes
+  a new POSIX 0644 default mode for new text files, which does not affect
+  this Windows-only plugin. No runtime code changes were needed.
+
+### Verified
+
+- On 2026-12-30 the runtime code now shipped as 0.5.3 was exercised on DSH
+  0.4.0-rc.2 through the npm-installed 0.5.2: the plugin loaded and
+  `eda_gateway_status` reported ready, MCP `easyeda-gateway` connected
+  with 13 tools, the `easyeda-gateway-dsh` skill registered and the
+  bundled gateway started by the plugin; `npm test` passed 71/71 locally.
 
 ## [0.5.2] - 2026-12-29
 
