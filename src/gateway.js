@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 export const GATEWAY_SERVICE = 'easyeda-gateway'
@@ -18,6 +18,15 @@ export class GatewayUnavailableError extends Error {
     super(message)
     this.name = 'GatewayUnavailableError'
     this.code = 'EDA_GATEWAY_UNAVAILABLE'
+    Object.assign(this, details)
+  }
+}
+
+export class GatewayControlError extends Error {
+  constructor(code, message, details = {}) {
+    super(message)
+    this.name = 'GatewayControlError'
+    this.code = code
     Object.assign(this, details)
   }
 }
@@ -157,6 +166,210 @@ export function readPanelToken(gatewayHome) {
 
 export function readEndpoint(gatewayHome) {
   return readJsonFile(path.join(gatewayHome, 'endpoint.json'))
+}
+
+function canonicalPath(value) {
+  return String(value ?? '').replace(/\\/g, '/').replace(/\/+/g, '/').toLowerCase()
+}
+
+function processIsAlive(pid, killImpl) {
+  try {
+    killImpl(pid, 0)
+    return true
+  } catch (error) {
+    // EPERM means the process exists but belongs to another user/elevation.
+    return error?.code === 'EPERM'
+  }
+}
+
+/**
+ * Read a process command line without pulling in any dependency. Windows uses
+ * the built-in CIM cmdlet through Windows PowerShell; POSIX reads /proc (Linux)
+ * or falls back to ps. Returns null when the command line is unavailable.
+ */
+export function readProcessCommandLine(pid, { platform = process.platform, spawnSyncImpl = spawnSync } = {}) {
+  try {
+    if (platform === 'win32') {
+      const script =
+        `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue; ` +
+        'if ($p) { [Console]::Out.Write([string]$p.CommandLine) }'
+      const result = spawnSyncImpl(
+        'powershell.exe',
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+        { encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 64 * 1024 },
+      )
+      if (result?.error || result?.status !== 0 || typeof result.stdout !== 'string') return null
+      return result.stdout.replace(/^\uFEFF/, '').trim() || null
+    }
+    if (platform === 'linux') {
+      try {
+        return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ').trim() || null
+      } catch {
+        return null
+      }
+    }
+    const result = spawnSyncImpl('ps', ['-p', String(pid), '-o', 'command='], {
+      encoding: 'utf8',
+      timeout: 5000,
+      maxBuffer: 64 * 1024,
+    })
+    if (result?.error || result?.status !== 0 || typeof result.stdout !== 'string') return null
+    return result.stdout.trim() || null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Verify that a PID is alive AND is running the bridge script from this
+ * gatewayHome. The command-line check protects against PID reuse: the plugin
+ * must never terminate an unrelated Node, Electron or DSH process.
+ */
+export function inspectBridgeProcess(
+  pid,
+  {
+    gatewayHome,
+    platform = process.platform,
+    spawnSyncImpl = spawnSync,
+    killImpl = (target, signal) => process.kill(target, signal),
+    readCommandLineImpl,
+  } = {},
+) {
+  if (!Number.isInteger(pid) || pid <= 0) return { alive: false, verified: false, reason: 'invalid pid' }
+  if (!processIsAlive(pid, killImpl)) return { alive: false, verified: false, reason: 'process is not running' }
+  const commandLine = readCommandLineImpl
+    ? readCommandLineImpl(pid)
+    : readProcessCommandLine(pid, { platform, spawnSyncImpl })
+  if (!commandLine) return { alive: true, verified: false, reason: 'command line is unavailable' }
+  const expected = canonicalPath(path.resolve(gatewayHome, 'bridge.mjs'))
+  if (!canonicalPath(commandLine).includes(expected)) {
+    return { alive: true, verified: false, reason: 'the command line does not reference the managed bridge script', commandLine }
+  }
+  return { alive: true, verified: true, reason: null, commandLine }
+}
+
+function cleanupGatewayFiles(gatewayHome, pid) {
+  const removed = []
+  const endpointPath = path.join(gatewayHome, 'endpoint.json')
+  const endpoint = readJsonFile(endpointPath)
+  if (endpoint && endpoint.service === GATEWAY_SERVICE && Number(endpoint.pid) === pid) {
+    try {
+      fs.unlinkSync(endpointPath)
+      removed.push('endpoint.json')
+    } catch {}
+  }
+  const lockPath = path.join(gatewayHome, 'bridge.lock')
+  try {
+    if (fs.readFileSync(lockPath, 'utf8').trim() === String(pid)) {
+      fs.unlinkSync(lockPath)
+      removed.push('bridge.lock')
+    }
+  } catch {}
+  return removed
+}
+
+/**
+ * Stop only the local easyeda-gateway that owns this gatewayHome's endpoint.
+ *
+ * 1. Resolve the PID from endpoint.json (optionally cross-checking the port).
+ * 2. Refuse to signal a PID unless its command line references
+ *    <gatewayHome>/bridge.mjs (PID-reuse safety).
+ * 3. Signal termination, wait for the process to exit and the port to stop
+ *    answering /v1/health, then remove this process's endpoint/lock files.
+ *
+ * tokens.json, config.json and logs are intentionally preserved.
+ */
+export async function stopGateway({
+  gatewayHome,
+  port = null,
+  pidHint = null,
+  timeoutMs = 5000,
+  pollMs = 100,
+  platform = process.platform,
+  spawnSyncImpl = spawnSync,
+  inspectImpl = inspectBridgeProcess,
+  killImpl = (target, signal) => process.kill(target, signal),
+  probeImpl = probePort,
+  sleepImpl = sleep,
+} = {}) {
+  if (!gatewayHome || typeof gatewayHome !== 'string') {
+    throw new GatewayControlError('EDA_GATEWAY_NOT_MANAGED', 'gatewayHome is required to stop the local gateway')
+  }
+  const endpoint = readEndpoint(gatewayHome)
+  const endpointPid = Number.isInteger(endpoint?.pid) && endpoint.pid > 0 ? endpoint.pid : null
+  const endpointPort = Number.isInteger(endpoint?.port) ? endpoint.port : null
+  const endpointMatches = Boolean(
+    endpoint &&
+      endpoint.service === GATEWAY_SERVICE &&
+      endpointPid &&
+      endpointPort &&
+      (port === null || port === undefined || endpoint.port === port),
+  )
+  const pid = endpointMatches ? endpointPid : Number.isInteger(pidHint) && pidHint > 0 ? pidHint : null
+  const targetPort = endpointMatches ? endpointPort : Number.isInteger(port) ? port : null
+  if (pid === null) {
+    throw new GatewayControlError(
+      'EDA_GATEWAY_NOT_MANAGED',
+      `no managed ${GATEWAY_SERVICE} endpoint was found in ${gatewayHome}; refusing to stop an unknown process`,
+    )
+  }
+
+  const inspected = inspectImpl(pid, { gatewayHome, platform, spawnSyncImpl })
+  if (!inspected?.alive) {
+    const cleaned = cleanupGatewayFiles(gatewayHome, pid)
+    return { pid, port: targetPort, stopped: true, alreadyStopped: true, cleaned }
+  }
+  if (!inspected.verified) {
+    throw new GatewayControlError(
+      'EDA_GATEWAY_STOP_UNVERIFIED',
+      `refusing to stop PID ${pid}: it could not be verified as the gateway started from ` +
+        `${path.join(gatewayHome, 'bridge.mjs')}${inspected?.reason ? ` (${inspected.reason})` : ''}`,
+      { pid },
+    )
+  }
+
+  const deadline = Date.now() + Math.max(100, timeoutMs)
+  try {
+    killImpl(pid, 'SIGTERM')
+  } catch (error) {
+    if (error?.code !== 'ESRCH') {
+      throw new GatewayControlError('EDA_GATEWAY_STOP_FAILED', `could not stop gateway PID ${pid}: ${describeError(error)}`, {
+        pid,
+        cause: error,
+      })
+    }
+  }
+  while (processIsAlive(pid, killImpl)) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) {
+      throw new GatewayControlError('EDA_GATEWAY_STOP_TIMEOUT', `gateway PID ${pid} did not exit within ${timeoutMs} ms`, { pid })
+    }
+    await sleepImpl(Math.max(10, Math.min(pollMs, remaining)))
+  }
+
+  const cleaned = cleanupGatewayFiles(gatewayHome, pid)
+  if (targetPort) {
+    let released = false
+    const releaseDeadline = Date.now() + Math.max(500, Math.min(timeoutMs, 2000))
+    while (true) {
+      const remaining = Math.max(50, Math.min(400, releaseDeadline - Date.now()))
+      const found = await probeImpl(targetPort, remaining)
+      if (!found) {
+        released = true
+        break
+      }
+      if (Date.now() >= releaseDeadline) break
+      await sleepImpl(Math.max(10, Math.min(pollMs, Math.max(0, releaseDeadline - Date.now()))))
+    }
+    if (!released) {
+      throw new GatewayControlError(
+        'EDA_GATEWAY_STOP_PORT_BUSY',
+        `gateway PID ${pid} exited, but 127.0.0.1:${targetPort} still answers /v1/health`,
+        { pid, port: targetPort, gatewayGone: true },
+      )
+    }
+  }
+  return { pid, port: targetPort, stopped: true, alreadyStopped: false, cleaned }
 }
 
 export function bridgeLogPaths(gatewayHome) {

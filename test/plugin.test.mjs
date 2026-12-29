@@ -554,3 +554,153 @@ test('retry disposes the old MCP registration and registers again', async () => 
   assert.equal(calls.mcp.length, 2)
   assert.equal(calls.disposedResources, 1)
 })
+
+test('startGateway explicitly starts even when autoStart is disabled', async () => {
+  const { ctx, calls } = makeCtx()
+  const attempts = []
+  const plugin = createGatewayPlugin(
+    ctx,
+    { ...CONFIG, autoStart: false },
+    makeDeps({
+      ensureGateway: async (options) => {
+        attempts.push(options.autoStart)
+        if (!options.autoStart) throw new Error('autoStart is disabled')
+        return {
+          gateway: { host: '127.0.0.1', port: 49800, version: '1.0.0', protocol: 1, uptime: 12, paired: true },
+          mode: 'spawned',
+          pid: 43210,
+        }
+      },
+    }),
+  )
+  plugin.install()
+  const first = await plugin.start()
+  assert.equal(first.ok, false)
+  assert.deepEqual(attempts, [false])
+
+  const manual = await plugin.startGateway()
+  assert.equal(manual.ok, true)
+  assert.equal(manual.phase, 'ready')
+  assert.equal(manual.mode, 'spawned')
+  assert.equal(manual.pid, 43210)
+  assert.deepEqual(attempts, [false, true])
+  assert.equal(calls.mcp.length, 1)
+})
+
+test('developer tools stop unregisters MCP, releases state and start reconnects', async () => {
+  const { ctx, calls } = makeCtx()
+  let ensured = 0
+  let nextPid = 43210
+  const stops = []
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      ensureGateway: async () => {
+        ensured += 1
+        return {
+          gateway: { host: '127.0.0.1', port: 49800, version: '1.0.0', protocol: 1, uptime: ensured * 10, paired: true },
+          mode: 'spawned',
+          pid: nextPid++,
+        }
+      },
+      stopGateway: async (args) => {
+        stops.push(args)
+        return { pid: args.pidHint, port: args.port, stopped: true, alreadyStopped: false, cleaned: ['endpoint.json', 'bridge.lock'] }
+      },
+    }),
+  )
+  plugin.install()
+  const ready = await plugin.start()
+  assert.equal(ready.ok, true)
+  assert.equal(ready.pid, 43210)
+  const route = calls.webServer[0]
+
+  async function call(url, method = 'GET') {
+    const res = {
+      statusCode: 0,
+      headers: {},
+      body: '',
+      headersSent: false,
+      writableEnded: false,
+      setHeader(name, value) {
+        this.headers[name.toLowerCase()] = value
+      },
+      end(chunk = '') {
+        this.body += chunk
+        this.writableEnded = true
+      },
+    }
+    await route.handler({ url, method }, res)
+    return { status: res.statusCode, headers: res.headers, body: res.body, json: res.body ? JSON.parse(res.body) : null }
+  }
+
+  const disposedBefore = calls.disposedResources
+  const stopResponse = await call('/api/eda-gateway/devtools/stop', 'POST')
+  assert.equal(stopResponse.status, 200)
+  const stopped = stopResponse.json.snapshot
+  assert.equal(stopped.ok, false)
+  assert.equal(stopped.phase, 'stopped')
+  assert.equal(stopped.gateway, null)
+  assert.equal(stopped.pid, null)
+  assert.equal(stopped.eda.connected, false)
+  assert.equal(stopped.eda.windows.length, 0)
+  assert.match(stopped.summary, /已终止/)
+  assert.ok(stopped.hints.some((hint) => hint.includes('启动网关')))
+  assert.equal(calls.disposedResources, disposedBefore + 1)
+  assert.deepEqual(stops, [{ gatewayHome: CONFIG.gatewayHome, port: 49800, pidHint: 43210, timeoutMs: 5000 }])
+  assert.equal(stopResponse.body.includes(TOKEN), false)
+  assert.equal(stopResponse.body.includes(PANEL_TOKEN), false)
+
+  const diagnostic = await calls.tools[0].execute({ retry: false })
+  assert.match(diagnostic.text, /已终止/)
+  assert.match(diagnostic.text, /端口已释放/)
+
+  const repeated = await plugin.stop()
+  assert.equal(repeated.phase, 'stopped')
+  assert.equal(stops.length, 1)
+
+  const startResponse = await call('/api/eda-gateway/devtools/start', 'POST')
+  assert.equal(startResponse.status, 200)
+  const restarted = startResponse.json.snapshot
+  assert.equal(restarted.ok, true)
+  assert.equal(restarted.phase, 'ready')
+  assert.equal(restarted.gateway.port, 49800)
+  assert.equal(restarted.pid, 43211)
+  assert.equal(restarted.eda.connected, true)
+  assert.equal(ensured, 2)
+  assert.equal(calls.mcp.length, 2)
+  assert.equal(stops.length, 1)
+})
+
+test('a port that stays busy after the gateway exits is reported as a failed stop', async () => {
+  const { ctx, calls } = makeCtx()
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      ensureGateway: async () => ({
+        gateway: { host: '127.0.0.1', port: 49800, version: '1.0.0', protocol: 1, uptime: 5, paired: true },
+        mode: 'spawned',
+        pid: 43220,
+      }),
+      stopGateway: async () => {
+        const error = new Error('gateway exited but the port still answers')
+        error.code = 'EDA_GATEWAY_STOP_PORT_BUSY'
+        error.gatewayGone = true
+        throw error
+      },
+    }),
+  )
+  plugin.install()
+  await plugin.start()
+  const disposedBefore = calls.disposedResources
+  const report = await plugin.stop()
+  assert.equal(report.phase, 'failed')
+  assert.equal(report.ok, false)
+  assert.equal(report.gateway, null)
+  assert.equal(report.pid, null)
+  assert.equal(report.eda.connected, false)
+  assert.equal(report.lastError.code, 'EDA_GATEWAY_STOP_PORT_BUSY')
+  assert.equal(calls.disposedResources, disposedBefore + 1)
+})

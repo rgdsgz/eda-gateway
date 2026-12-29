@@ -11,7 +11,18 @@
  * token or a missing gateway never makes the plugin itself fail to load.
  */
 import { normalizeConfig } from './config.js'
-import { ensureGateway, fetchStatus, fetchJson, readTokens, readPanelToken, probePort, describeError } from './gateway.js'
+import {
+  ensureGateway,
+  fetchStatus,
+  fetchJson,
+  readTokens,
+  readPanelToken,
+  probePort,
+  describeError,
+  stopGateway,
+  readEndpoint,
+  GATEWAY_SERVICE,
+} from './gateway.js'
 import { buildSkillRegistration, EDA_TOOL_NAMES, prefixedToolName, SKILL_NAME } from './skill.js'
 import { PHASE_LABELS, buildHints, createStatusToolDefinition } from './status-tool.js'
 import { readUpstreamInfo } from './upstream.js'
@@ -74,6 +85,8 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
   const logger = options.logger ?? (typeof console !== 'undefined' ? console : { info() {}, warn() {} })
   const normalizeConfigImpl = options.normalizeConfig ?? normalizeConfig
   const ensureGatewayImpl = options.ensureGateway ?? ensureGateway
+  const stopGatewayImpl = options.stopGateway ?? stopGateway
+  const readEndpointImpl = options.readEndpoint ?? readEndpoint
   const fetchStatusImpl = options.fetchStatus ?? fetchStatus
   const readTokensImpl = options.readTokens ?? readTokens
   const readPanelTokenImpl = options.readPanelToken ?? readPanelToken
@@ -113,12 +126,37 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
 
   let disposed = false
   let startPromise = null
+  let stopPromise = null
+  let operationQueue = Promise.resolve()
   let toolDisposer = null
   let skillDisposer = null
   let mcpDisposer = null
   let devtoolsDisposer = null
   let currentToken = null
   let lastStatus = null
+
+  // Serialize lifecycle work so a stop request and an in-flight autoStart can
+  // never race each other (which could otherwise leave a freshly spawned
+  // bridge alive after the user already asked to stop it).
+  function enqueue(task) {
+    const run = operationQueue.then(task, task)
+    operationQueue = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  function resetStoppedState() {
+    currentToken = null
+    lastStatus = null
+    state.gateway = null
+    state.mode = null
+    state.pid = null
+    state.eda = { connected: false, client: null, windows: [], onlineClients: 0, consumer: null, tasks: null }
+    state.live = { checkedAt: nowIso(), gatewayReachable: false }
+    state.tokenPresent = Boolean(readTokensImpl(config.gatewayHome))
+  }
 
   function disposeMcp() {
     if (mcpDisposer) {
@@ -172,7 +210,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
     state.updatedAt = nowIso()
   }
 
-  async function runStart() {
+  async function runStart({ manual = false } = {}) {
     state.attempts += 1
     state.lastError = null
     state.live = null
@@ -183,7 +221,10 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       const ensured = await ensureGatewayImpl({
         gatewayHome: config.gatewayHome,
         portRange: config.portRange,
-        autoStart: config.autoStart,
+        // A click on 启动网关 is an explicit request to start even when the
+        // profile config has autoStart=false. Ordinary start/retry keeps
+        // honouring the configured policy.
+        autoStart: manual ? true : config.autoStart,
         timeoutMs: config.startupTimeoutMs,
         probeTimeoutMs: config.probeTimeoutMs,
         logger,
@@ -191,6 +232,19 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       state.gateway = summarizeGateway(ensured.gateway)
       state.mode = ensured.mode ?? null
       state.pid = ensured.pid ?? ensured.gateway?.pid ?? null
+      if (state.pid === null && state.mode === 'attached') {
+        try {
+          const endpoint = readEndpointImpl(config.gatewayHome)
+          if (
+            endpoint?.service === GATEWAY_SERVICE &&
+            Number(endpoint.port) === Number(state.gateway.port) &&
+            Number.isInteger(endpoint.pid) &&
+            endpoint.pid > 0
+          ) {
+            state.pid = endpoint.pid
+          }
+        } catch {}
+      }
       state.phase = 'connecting'
       state.updatedAt = nowIso()
 
@@ -242,7 +296,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
     return buildReport()
   }
 
-  function start() {
+  function start({ manual = false } = {}) {
     if (disposed) return Promise.resolve(buildReport())
     if (configError) {
       state.phase = 'failed'
@@ -250,10 +304,64 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       return Promise.resolve(buildReport())
     }
     if (startPromise) return startPromise
-    startPromise = runStart().finally(() => {
+    startPromise = enqueue(() => runStart({ manual })).finally(() => {
       startPromise = null
     })
     return startPromise
+  }
+
+  function startGateway() {
+    return start({ manual: true })
+  }
+
+  async function runStop() {
+    if (disposed) return buildReport()
+    if (!config) return buildReport()
+    if (state.phase === 'stopped' && !state.gateway) return buildReport()
+    state.phase = 'stopping'
+    state.lastError = null
+    state.updatedAt = nowIso()
+    try {
+      const result = await stopGatewayImpl({
+        gatewayHome: config.gatewayHome,
+        port: state.gateway?.port ?? null,
+        pidHint: state.pid ?? null,
+        timeoutMs: 5000,
+      })
+      disposeMcp()
+      resetStoppedState()
+      state.mcp = { name: config.serverName, configured: false, status: null }
+      state.phase = 'stopped'
+      state.lastError = null
+      logger.info?.(
+        `[eda-gateway] gateway stopped: pid ${result.pid}${result.alreadyStopped ? ' (already gone)' : ''}, ` +
+          `port ${result.port ?? '?'} released`,
+      )
+    } catch (error) {
+      // The process exited but something else still answers on its port.
+      // Forget the dead gateway so the user can retry stopping/starting,
+      // while keeping the port-busy error visible in the diagnostics.
+      if (error?.gatewayGone) {
+        disposeMcp()
+        resetStoppedState()
+        state.mcp = { name: config.serverName, configured: false, status: null }
+      }
+      state.phase = 'failed'
+      state.lastError = { code: error?.code || 'EDA_GATEWAY_STOP_FAILED', message: describeError(error) }
+      logger.warn?.(`[eda-gateway] stop failed [${state.lastError.code}]: ${state.lastError.message}`)
+    }
+    state.hints = buildHints(state, config)
+    state.updatedAt = nowIso()
+    return buildReport()
+  }
+
+  function stop() {
+    if (disposed) return Promise.resolve(buildReport())
+    if (stopPromise) return stopPromise
+    stopPromise = enqueue(() => runStop()).finally(() => {
+      stopPromise = null
+    })
+    return stopPromise
   }
 
   function buildReport() {
@@ -271,6 +379,8 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       summary = `就绪：本地网关 127.0.0.1:${gateway.port}，DSH MCP 服务 ${config.serverName} 已注册；EDA 扩展${state.eda.connected ? '已连接' : '尚未连接'}。`
     } else if (phase === 'failed') {
       summary = `失败（${lastError?.code || 'EDA_GATEWAY_FAILED'}）：${lastError?.message || 'unknown error'}`
+    } else if (phase === 'stopped') {
+      summary = '已终止：本地网关已停止，端口已释放。'
     } else {
       summary = `阶段 ${phase}：${PHASE_LABELS[phase] ?? phase}`
     }
@@ -282,6 +392,8 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       lines.push(
         `- 网关: 127.0.0.1:${gateway.port} · v${gateway.version ?? '?'} · protocol ${gateway.protocol ?? '?'} · uptime ${gateway.uptime ?? '?'}s · ${where}`,
       )
+    } else if (phase === 'stopped') {
+      lines.push('- 网关: 已终止（本地网关进程已停止，端口已释放）')
     } else {
       lines.push('- 网关: 未找到（127.0.0.1 端口扫描无 easyeda-gateway 响应）')
     }
@@ -304,7 +416,15 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
     lines.push(`- 技能: ${state.skill.registered ? `${state.skill.name} 已注册` : '未注册'}`)
     if (state.tools.length > 0) lines.push(`- 期望的 MCP 工具: ${state.tools.join(', ')}`)
     if (state.live) {
-      lines.push(`- 实时探测: ${state.live.gatewayReachable === false ? '网关无响应' : state.live.gatewayReachable ? '网关可达' : '未知'}${state.live.error ? ` · ${state.live.error}` : ''}`)
+      const liveText =
+        phase === 'stopped'
+          ? '网关已终止'
+          : state.live.gatewayReachable === false
+            ? '网关无响应'
+            : state.live.gatewayReachable
+              ? '网关可达'
+              : '未知'
+      lines.push(`- 实时探测: ${liveText}${state.live.error ? ` · ${state.live.error}` : ''}`)
     }
     if (lastError) lines.push(`- 最后错误: ${lastError.code} — ${lastError.message}`)
     if (hints.length > 0) {
@@ -359,8 +479,10 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       await start()
     } else if (startPromise) {
       await startPromise
+    } else if (stopPromise) {
+      await stopPromise
     } else {
-      await refreshLive()
+      await enqueue(() => refreshLive())
     }
     refreshMcp()
     return buildReport()
@@ -462,7 +584,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
   }
 
   function install() {
-    const controller = { getReport, getTelemetry, start, dispose }
+    const controller = { getReport, getTelemetry, start, startGateway, stop, dispose }
 
     if (configError) {
       state.phase = 'failed'
@@ -493,6 +615,8 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
           const handler = createDevtoolsHandler({
             getTelemetry,
             retry: () => getReport({ retry: true }),
+            startGateway,
+            stop,
           })
           devtoolsDisposer = ctx.webServer.register({
             kind: 'prefix',
@@ -530,5 +654,5 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
     logger.info?.('[eda-gateway] disposed')
   }
 
-  return { install, start, getReport, getTelemetry, dispose }
+  return { install, start, startGateway, stop, getReport, getTelemetry, dispose }
 }

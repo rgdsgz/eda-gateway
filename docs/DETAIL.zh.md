@@ -9,14 +9,14 @@
 3. **注册 MCP**：读取 `tokens.json` 的 agent token，向 `http://127.0.0.1:<port>/mcp` 注册名为 `easyeda-gateway` 的 MCP 服务器。
 4. **注册技能**：把打包的 `AGENT-SKILL.md` 注册为 DSH 运行时技能 `easyeda-gateway-dsh`，只存在 DSH 内（不写 `~/.claude/skills`，不改 Claude 配置）。
 5. **连接诊断**：提供 `eda_gateway_status` 工具。状态不健康时会给出下一步提示，也可以 `{ "retry": true }` 重新探测。
-6. **开发者工具**：在对话页右上角注册「EDA 监测」按钮，打开悬浮面板实时查看网关、EDA 窗口、任务活动与 bridge 日志（数据经宿主侧受保护的同源路由提供，token 不下发浏览器）。上游只允许已配对面板的 panel 令牌访问 `/v1/activity` 与 `/v1/logs`，宿主读取 `tokens.json` 中的一个 panel 令牌仅用于这两个运维接口，agent 令牌仍只用于 `/v1/status` 与 MCP；令牌不会进入诊断报告、快照或日志。窗口列表只保留可调度 EDA 窗口（`consumer === true`），扩展状态面板等非 consumer 运维连接不计数、不展示。
+6. **开发者工具与网关启停**：在对话页右上角注册「EDA 监测」按钮，打开悬浮面板实时查看网关、EDA 窗口、任务活动与 bridge 日志（数据经宿主侧受保护的同源路由提供，token 不下发浏览器）。面板底部可以直接「启动网关」，或在二次确认后「终止网关」：终止前会核对进程命令行确实指向当前状态目录的 `bridge.mjs`，发送 `SIGTERM` 并等待进程退出、端口释放，再注销 MCP 并把状态切到 `stopped`；保留 tokens/config/日志，可随时一键重启。上游只允许已配对面板的 panel 令牌访问 `/v1/activity` 与 `/v1/logs`，宿主读取 `tokens.json` 中的一个 panel 令牌仅用于这两个运维接口，agent 令牌仍只用于 `/v1/status` 与 MCP；令牌不会进入诊断报告、快照或日志。窗口列表只保留可调度 EDA 窗口（`consumer === true`），扩展状态面板等非 consumer 运维连接不计数、不展示。
 
 ## 安装后你会得到
 
 - 13 个 MCP 工具：`mcp__easyeda-gateway__eda_context`、`..._eda_api`、`..._eda_project`、`..._eda_library`、`..._eda_call`、`..._eda_script`、`..._eda_pcb`、`..._eda_schematic`、`..._eda_check`、`..._eda_export`、`..._eda_task`、`..._eda_view`、`..._eda_order`；
 - 技能 `easyeda-gateway-dsh`（DSH 的技能按作用域层同名覆盖全局层，改用独立名字可避开 Claude Code / Skills Manager 里同名 `easyeda-gateway` 技能的遮挡）；
 - 工具 `eda_gateway_status`。
-- 对话页右上角「EDA 监测」按钮与实时监测面板（概览 / 活动 / 日志，2 秒轮询，支持刷新与重试连接）。
+- 对话页右上角「EDA 监测」按钮与实时监测面板（概览 / 活动 / 日志，2 秒轮询，支持刷新、重试连接、启动网关与二次确认终止网关）。
 
 ## 多窗口（内置上游 2.1.0）
 
@@ -39,7 +39,7 @@ EDA 扩展有多开窗口时，`/v1/status` 会列出全部窗口；MCP 工具�
 | `gatewayHome` | `%LOCALAPPDATA%\easyeda-gateway` | 网关状态目录；未设置时也读取环境变量 `EASYEDA_GATEWAY_HOME` |
 | `serverName` | `easyeda-gateway` | MCP 服务器名，工具前缀为 `mcp__<serverName>__*` |
 | `portRange` | `[49800, 49809]` | 发现/启动网关的端口段（最多跨 200 个） |
-| `autoStart` | `true` | 未发现网关时是否启动内置 bridge |
+| `autoStart` | `true` | 未发现网关时是否启动内置 bridge；为 `false` 时仍可在监测面板点击「启动网关」显式启动 |
 | `probeTimeoutMs` | `1500` | 单次健康探测超时 |
 | `startupTimeoutMs` | `15000` | 自启后等待就绪的超时 |
 | `toolCallTimeoutMs` | `630000` | DSH MCP 客户端单次工具调用超时（最大 `3600000`）；上游 `eda_pcb` 任务上限 `600000` |
@@ -49,7 +49,7 @@ EDA 扩展有多开窗口时，`/v1/status` 会列出全部窗口；MCP 工具�
 
 ## 与其它 agent 的网关共用
 
-默认状态目录就是上游 Run API Gateway 的默认目录：若 Claude Code 已经启动了一个 `easyeda-gateway`，DSH 会直接接入（`mode: attached`），不会重复启动；若没有，DSH 才会启动内置 bridge（`mode: spawned`）。卸载插件不会杀掉网关进程（它可能与其它客户端共享）。
+默认状态目录就是上游 Run API Gateway 的默认目录：若 Claude Code 已经启动了一个 `easyeda-gateway`，DSH 会直接接入（`mode: attached`），不会重复启动；若没有，DSH 才会启动内置 bridge（`mode: spawned`）。停用/卸载插件不会杀掉网关进程（它可能与其它客户端共享）。只有你在「EDA 监测」面板中显式点击并二次确认「终止网关」时，插件才会校验进程命令行后终止当前 `gatewayHome` 对应的本地网关；如果它正被其它 agent 共用，请先确认再操作。
 
 EDA 扩展同一时刻只连接一个网关，所以不要让两个网关同时监听并期待都收到任务。若希望 DSH 使用完全独立的状态目录，可改 `gatewayHome`；但要先停掉已有网关并了解扩展会重新发现到它选中的那个网关。
 
@@ -61,3 +61,9 @@ EDA 扩展同一时刻只连接一个网关，所以不要让两个网关同时�
 - `EDA_GATEWAY_NO_TOKEN` / `EDA_GATEWAY_UNAUTHORIZED`：状态目录 token 缺失或失效 → 让 EDA 重新配对（重新开启桥接）；
 - `EDA_GATEWAY_UNAVAILABLE`：端口段没有网关且自启失败 → 检查端口占用、`gatewayHome`、手工运行 `node bridge.mjs` 看错误输出；
 - `EDA_GATEWAY_MCP_REGISTER_FAILED`：DSH 侧 MCP 注册失败，常见是服务器重名 → 改 `serverName`。
+- `EDA_GATEWAY_NOT_MANAGED`：状态目录里没有可识别的 endpoint（或 `endpoint.json` 不可信），未终止任何进程；
+- `EDA_GATEWAY_STOP_UNVERIFIED`：进程存活但命令行无法确认指向当前 `gatewayHome` 的 `bridge.mjs`，为防误杀拒绝发送信号；
+- `EDA_GATEWAY_STOP_TIMEOUT` / `EDA_GATEWAY_STOP_FAILED`：等待退出超时或发送信号失败；
+- `EDA_GATEWAY_STOP_PORT_BUSY`：网关进程已退出，但端口仍响应 `/v1/health`（可能有其它网关/服务占用）；此时 MCP 已注销、状态为 `failed`，`lastError.gatewayGone` 为 `true`。
+
+使用面板的「终止网关」或「启动网关」后，`phase` 会先进入 `stopping` / `starting`，成功后为 `stopped` / `ready`；`stopped` 时再次调用 `eda_gateway_status({ "retry": true })` 等同重新启动。终止只影响本机网关进程，不会关闭 EDA 扩展面板，重新启动后扩展会自动重连。

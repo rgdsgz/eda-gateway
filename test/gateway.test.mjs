@@ -9,8 +9,10 @@ import {
   discoverGateway,
   ensureGateway,
   fetchStatus,
+  inspectBridgeProcess,
   probePort,
   readPanelToken,
+  stopGateway,
   waitForGateway,
 } from '../src/gateway.js'
 
@@ -161,5 +163,207 @@ test('waitForGateway returns a late-arriving gateway', async () => {
   } finally {
     clearTimeout(timer)
     if (lateServer) await closeServer(lateServer)
+  }
+})
+
+test('inspectBridgeProcess verifies only the managed bridge script', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-eda-gateway-inspect-'))
+  try {
+    const scriptPath = path.join(home, 'bridge.mjs')
+    const options = { gatewayHome: home, platform: 'win32', killImpl: () => true }
+
+    const verified = inspectBridgeProcess(43210, {
+      ...options,
+      readCommandLineImpl: () => `"C:\\Program Files\\nodejs\\node.exe" "${scriptPath}" --gateway-home "${home}"`,
+    })
+    assert.equal(verified.alive, true)
+    assert.equal(verified.verified, true)
+
+    const foreign = inspectBridgeProcess(43210, {
+      ...options,
+      readCommandLineImpl: () => `node "${path.join(home, 'other.mjs')}"`,
+    })
+    assert.equal(foreign.alive, true)
+    assert.equal(foreign.verified, false)
+    assert.match(foreign.reason, /does not reference the managed bridge script/)
+
+    const unknown = inspectBridgeProcess(43210, { ...options, readCommandLineImpl: () => null })
+    assert.equal(unknown.alive, true)
+    assert.equal(unknown.verified, false)
+    assert.match(unknown.reason, /unavailable/)
+
+    const dead = inspectBridgeProcess(43210, {
+      ...options,
+      killImpl: () => {
+        const error = new Error('gone')
+        error.code = 'ESRCH'
+        throw error
+      },
+    })
+    assert.equal(dead.alive, false)
+    assert.equal(dead.verified, false)
+    assert.equal(inspectBridgeProcess(0, options).verified, false)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('stopGateway refuses endpoints it does not manage and unverified processes', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-eda-gateway-stop-guard-'))
+  try {
+    await assert.rejects(
+      () => stopGateway({ gatewayHome: home, probeImpl: async () => null }),
+      (error) => error.code === 'EDA_GATEWAY_NOT_MANAGED',
+    )
+
+    fs.writeFileSync(path.join(home, 'endpoint.json'), JSON.stringify({ service: 'easyeda-gateway', port: 49800, pid: 43210 }))
+    fs.writeFileSync(path.join(home, 'bridge.lock'), '43210\n')
+    const killed = []
+    await assert.rejects(
+      () =>
+        stopGateway({
+          gatewayHome: home,
+          port: 49800,
+          inspectImpl: () => ({ alive: true, verified: false, reason: 'another program owns this PID' }),
+          killImpl: (pid, signal) => killed.push([pid, signal]),
+          probeImpl: async () => null,
+        }),
+    (error) => error.code === 'EDA_GATEWAY_STOP_UNVERIFIED' && /another program owns this PID/.test(error.message),
+    )
+    assert.deepEqual(killed, [])
+    assert.equal(fs.existsSync(path.join(home, 'endpoint.json')), true)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('stopGateway cleans stale files but keeps tokens and config when already exited', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-eda-gateway-stop-stale-'))
+  try {
+    fs.writeFileSync(path.join(home, 'endpoint.json'), JSON.stringify({ service: 'easyeda-gateway', port: 49800, pid: 43210 }))
+    fs.writeFileSync(path.join(home, 'bridge.lock'), '43210\n')
+    fs.writeFileSync(path.join(home, 'tokens.json'), '{"agent":"keep"}')
+    fs.writeFileSync(path.join(home, 'config.json'), '{"portRange":[49800,49809]}')
+    fs.mkdirSync(path.join(home, 'logs'))
+    fs.writeFileSync(path.join(home, 'logs', 'stderr.log'), 'keep')
+
+    const result = await stopGateway({
+      gatewayHome: home,
+      port: 49800,
+      inspectImpl: () => ({ alive: false, verified: false }),
+      killImpl: () => {
+        throw new Error('must not signal a dead process')
+      },
+    })
+    assert.equal(result.stopped, true)
+    assert.equal(result.alreadyStopped, true)
+    assert.deepEqual(result.cleaned, ['endpoint.json', 'bridge.lock'])
+    assert.equal(fs.existsSync(path.join(home, 'endpoint.json')), false)
+    assert.equal(fs.existsSync(path.join(home, 'bridge.lock')), false)
+    assert.equal(fs.existsSync(path.join(home, 'tokens.json')), true)
+    assert.equal(fs.existsSync(path.join(home, 'config.json')), true)
+    assert.equal(fs.existsSync(path.join(home, 'logs', 'stderr.log')), true)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('stopGateway sends SIGTERM, waits for exit and reports a released port', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-eda-gateway-stop-ok-'))
+  try {
+    fs.writeFileSync(path.join(home, 'endpoint.json'), JSON.stringify({ service: 'easyeda-gateway', port: 49800, pid: 43210 }))
+    fs.writeFileSync(path.join(home, 'bridge.lock'), '43210\n')
+    fs.writeFileSync(path.join(home, 'tokens.json'), '{"agent":"keep"}')
+    let alive = true
+    const signals = []
+    const killImpl = (pid, signal) => {
+      signals.push([pid, signal])
+      if (signal === 0) {
+        if (alive) return true
+        const error = new Error('gone')
+        error.code = 'ESRCH'
+        throw error
+      }
+      if (signal === 'SIGTERM') {
+        alive = false
+        return true
+      }
+      throw new Error(`unexpected signal ${signal}`)
+    }
+    const result = await stopGateway({
+      gatewayHome: home,
+      port: 49800,
+      timeoutMs: 500,
+      pollMs: 5,
+      inspectImpl: () => ({ alive, verified: true }),
+      killImpl,
+      probeImpl: async () => null,
+      sleepImpl: async () => {},
+    })
+    assert.deepEqual(result, { pid: 43210, port: 49800, stopped: true, alreadyStopped: false, cleaned: ['endpoint.json', 'bridge.lock'] })
+    assert.deepEqual(signals[0], [43210, 'SIGTERM'])
+    assert.equal(fs.existsSync(path.join(home, 'endpoint.json')), false)
+    assert.equal(fs.existsSync(path.join(home, 'tokens.json')), true)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('stopGateway reports timeout and a port that keeps answering health checks', async () => {
+  const timeoutHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-eda-gateway-stop-timeout-'))
+  const busyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-eda-gateway-stop-busy-'))
+  try {
+    fs.writeFileSync(path.join(timeoutHome, 'endpoint.json'), JSON.stringify({ service: 'easyeda-gateway', port: 49801, pid: 43211 }))
+    await assert.rejects(
+      () =>
+        stopGateway({
+          gatewayHome: timeoutHome,
+          port: 49801,
+          timeoutMs: 120,
+          pollMs: 5,
+          inspectImpl: () => ({ alive: true, verified: true }),
+          killImpl: () => true,
+          probeImpl: async () => null,
+          sleepImpl: async () => {},
+        }),
+      (error) => error.code === 'EDA_GATEWAY_STOP_TIMEOUT',
+    )
+    assert.equal(fs.existsSync(path.join(timeoutHome, 'endpoint.json')), true)
+
+    fs.writeFileSync(path.join(busyHome, 'endpoint.json'), JSON.stringify({ service: 'easyeda-gateway', port: 49802, pid: 43212 }))
+    fs.writeFileSync(path.join(busyHome, 'tokens.json'), '{"agent":"keep"}')
+    let alive = true
+    const killImpl = (pid, signal) => {
+      if (signal === 'SIGTERM') {
+        alive = false
+        return true
+      }
+      if (signal === 0) {
+        if (alive) return true
+        const error = new Error('gone')
+        error.code = 'ESRCH'
+        throw error
+      }
+      return true
+    }
+    await assert.rejects(
+      () =>
+        stopGateway({
+          gatewayHome: busyHome,
+          port: 49802,
+          timeoutMs: 500,
+          pollMs: 5,
+          inspectImpl: () => ({ alive, verified: true }),
+          killImpl,
+          probeImpl: async () => ({ port: 49802, service: 'easyeda-gateway' }),
+          sleepImpl: async () => {},
+        }),
+      (error) => error.code === 'EDA_GATEWAY_STOP_PORT_BUSY' && error.gatewayGone === true,
+    )
+    assert.equal(fs.existsSync(path.join(busyHome, 'endpoint.json')), false)
+    assert.equal(fs.existsSync(path.join(busyHome, 'tokens.json')), true)
+  } finally {
+    fs.rmSync(timeoutHome, { recursive: true, force: true })
+    fs.rmSync(busyHome, { recursive: true, force: true })
   }
 })

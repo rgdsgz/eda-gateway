@@ -6,6 +6,48 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
+### Added
+
+- In-DSH gateway lifecycle controls: the **EDA 监测** panel footer now has
+  **启动网关** and **终止网关** buttons. Starting explicitly launches the
+  bundled bridge and re-registers MCP even when `autoStart` is `false`.
+  Stopping requires a second confirming click, sends `SIGTERM`, waits for the
+  process to exit and for the port to stop answering, unregisters MCP, clears
+  EDA state and enters `stopped`; `stop` is idempotent and tokens, config and
+  logs are preserved, so the gateway can be started again from the panel.
+- Host routes `POST /api/eda-gateway/devtools/start` and `/stop` behind the
+  same authenticated same-origin developer-tools endpoint as `/snapshot` and
+  `/retry`; responses still never contain either token.
+- `stopGateway` safety checks: only a trustworthy `endpoint.json` (or a given
+  PID hint) is considered, the live process command line must reference the
+  `bridge.mjs` in the configured state directory before any signal is sent,
+  and stale `endpoint.json` / `bridge.lock` files are cleaned without touching
+  tokens, config or logs. New errors distinguish not-managed, unverified,
+  timeout/failure and "process gone but port still busy" outcomes.
+- Monitoring panel states for `stopping` / `stopped`, including cleared
+  gateway metrics and a clear "本地网关已终止 / 端口已释放 / MCP 已注销" bar.
+
+### Changed
+
+- `eda_gateway_status` and panel hints now explain how to stop/start from the
+  panel instead of pointing users at Task Manager. `phase` can now also be
+  `stopping` or `stopped`; calling `retry: true` while stopped starts again.
+- Disabling or uninstalling the plugin still never kills the gateway. Only an
+  explicit confirmed stop action terminates a verified gateway process, which
+  is important when other agents share the same state directory.
+
+### Tests
+
+- 48 tests: add command-line verification, refusal to stop unmanaged or
+  unverified processes, stale-file cleanup preserving secrets/config/logs,
+  successful SIGTERM stop and port release, timeout and port-still-busy
+  errors, manual start with `autoStart: false`, developer-tools start/stop
+  lifecycle, idempotent stop and MCP re-registration; the bundled-bridge
+  integration test now also performs a real stop and verifies the port is
+  released and tokens are kept.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

@@ -17,6 +17,8 @@ window.__ModuleLoader__.load({
     const API_BASE = '/api/eda-gateway/devtools'
     const API_SNAPSHOT = `${API_BASE}/snapshot?activity=80&logs=160`
     const API_RETRY = `${API_BASE}/retry`
+    const API_START = `${API_BASE}/start`
+    const API_STOP = `${API_BASE}/stop`
 
     /* ----------------------------- shared store ----------------------------- */
     const store = {
@@ -50,6 +52,8 @@ window.__ModuleLoader__.load({
       activity: ['M3 12h4l3-8 4 16 3-8h4'],
       server: ['M4 5h16v5H4z', 'M4 14h16v5H4z', 'M7.5 7.5h.01', 'M7.5 16.5h.01'],
       terminal: ['M4 17l6-5-6-5', 'M12 19h8'],
+      play: ['M8 5l11 7-11 7z'],
+      stop: ['M6 6h12v12H6z'],
     }
     function Icon({ name, size = 16 }) {
       return h(
@@ -83,8 +87,16 @@ window.__ModuleLoader__.load({
           ? { color: '#34d399', glow: 'rgba(52,211,153,.16)', label: '就绪', pulse: true }
           : { color: '#fbbf24', glow: 'rgba(251,191,36,.16)', label: '等待 EDA', pulse: false }
       }
-      if (snapshot.phase === 'starting' || snapshot.phase === 'connecting') {
-        return { color: '#60a5fa', glow: 'rgba(96,165,250,.16)', label: '连接中', pulse: true }
+      if (snapshot.phase === 'starting' || snapshot.phase === 'connecting' || snapshot.phase === 'stopping') {
+        return {
+          color: '#60a5fa',
+          glow: 'rgba(96,165,250,.16)',
+          label: snapshot.phase === 'stopping' ? '正在终止' : '连接中',
+          pulse: true,
+        }
+      }
+      if (snapshot.phase === 'stopped') {
+        return { color: '#a1a1b8', glow: 'rgba(161,161,184,.16)', label: '已终止', pulse: false }
       }
       if (snapshot.phase === 'failed') {
         return { color: '#f87171', glow: 'rgba(248,113,113,.16)', label: '连接失败', pulse: false }
@@ -275,6 +287,12 @@ window.__ModuleLoader__.load({
 .edagw-btn:disabled{opacity:.5;cursor:default}
 .edagw-btn-primary{border-color:rgba(139,92,246,.36);background:linear-gradient(135deg,rgba(139,92,246,.28),rgba(56,189,248,.16));color:#ece8ff}
 .edagw-btn-primary:hover{background:linear-gradient(135deg,rgba(139,92,246,.4),rgba(56,189,248,.24))}
+.edagw-btn-start{border-color:rgba(52,211,153,.32);background:rgba(52,211,153,.11);color:#a7f3d0}
+.edagw-btn-start:hover{background:rgba(52,211,153,.19);color:#d1fae5}
+.edagw-btn-danger{border-color:rgba(248,113,113,.3);background:rgba(248,113,113,.09);color:#fca5a5}
+.edagw-btn-danger:hover{background:rgba(248,113,113,.17);color:#fee2e2}
+.edagw-btn-confirm{border-color:rgba(248,113,113,.62);background:rgba(248,113,113,.25);color:#fff1f2}
+.edagw-btn:disabled:hover{background:rgba(255,255,255,.045);color:#d0d0e4}
 .edagw-loading{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:80px 0;color:#8f8fab;font-size:12px}
 .edagw-loading-ring{width:22px;height:22px;border-radius:50%;border:2px solid rgba(139,92,246,.25);border-top-color:#8b5cf6;animation:edagw-spin .8s linear infinite}
 @keyframes edagw-in{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
@@ -367,6 +385,7 @@ window.__ModuleLoader__.load({
 
     function renderOverview(snapshot, connected) {
       const windows = deriveWindows(snapshot)
+      const stopped = snapshot.phase === 'stopped'
       const out = []
       out.push(
         h(
@@ -375,8 +394,10 @@ window.__ModuleLoader__.load({
           windows.length === 0
             ? h(Empty, {
                 icon: 'server',
-                title: '尚未连接 EDA 窗口',
-                desc: '在嘉立创EDA专业版打开 Run API Gateway 面板并开启桥接，窗口会实时出现在这里。',
+                title: stopped ? '网关已终止' : '尚未连接 EDA 窗口',
+                desc: stopped
+                  ? '本地网关与端口已释放，MCP 已注销。点击下方「启动网关」可重新拉起，然后继续在 EDA 中工作。'
+                  : '在嘉立创EDA专业版打开 Run API Gateway 面板并开启桥接，窗口会实时出现在这里。',
               })
             : h(
                 'div',
@@ -443,13 +464,15 @@ window.__ModuleLoader__.load({
           key: 'mode',
           label: '网关进程',
           value:
-            snapshot.mode === 'spawned'
-              ? `插件自启 · PID ${snapshot.pid ?? '?'}`
-              : snapshot.mode === 'attached'
-                ? '复用已运行网关'
-                : snapshot.gateway
-                  ? '已发现网关'
-                  : '未发现',
+            stopped
+              ? '已终止 · 端口已释放'
+              : snapshot.mode === 'spawned'
+                ? `插件自启 · PID ${snapshot.pid ?? '?'}`
+                : snapshot.mode === 'attached'
+                  ? `复用已运行网关${snapshot.pid ? ` · PID ${snapshot.pid}` : ''}`
+                  : snapshot.gateway
+                    ? '已发现网关'
+                    : '未发现',
         }),
         h(InfoRow, {
           key: 'home',
@@ -597,6 +620,8 @@ window.__ModuleLoader__.load({
       const state = useStore()
       const open = state.open
       const [busy, setBusy] = useState(false)
+      const [busyAction, setBusyAction] = useState(null)
+      const [confirmStop, setConfirmStop] = useState(false)
       const [tab, setTab] = useState('overview')
 
       const fetchSnapshot = useCallback(async (signal) => {
@@ -643,9 +668,17 @@ window.__ModuleLoader__.load({
         }
       }, [open, fetchSnapshot])
 
-      const manualRefresh = useCallback(async (url, method) => {
+      useEffect(() => {
+        if (!confirmStop) return undefined
+        const timer = setTimeout(() => setConfirmStop(false), 4000)
+        return () => clearTimeout(timer)
+      }, [confirmStop])
+
+      const manualRefresh = useCallback(async (url, method, action = 'refresh') => {
         if (busy) return
         setBusy(true)
+        setBusyAction(action)
+        setConfirmStop(false)
         try {
           const response = await fetch(url, {
             method: method || 'GET',
@@ -667,6 +700,7 @@ window.__ModuleLoader__.load({
           update({ transportError: error?.message || String(error) })
         } finally {
           setBusy(false)
+          setBusyAction(null)
         }
       }, [busy])
 
@@ -681,6 +715,11 @@ window.__ModuleLoader__.load({
       const counts = snapshot?.status?.tasks ?? snapshot?.eda?.tasks ?? {}
       const activeTasks = Number(counts.total ?? 0)
       const uptime = snapshot?.status?.uptime ?? gateway.uptime
+      const gatewayStopped = snapshot?.phase === 'stopped'
+      const gatewayPhaseBusy = snapshot?.phase === 'starting' || snapshot?.phase === 'connecting' || snapshot?.phase === 'stopping'
+      const gatewayRunning = Boolean(snapshot?.gateway) && !gatewayStopped
+      const canStart = Boolean(snapshot?.settings) && !gatewayRunning && !gatewayPhaseBusy
+      const canStop = gatewayRunning && !gatewayPhaseBusy
 
       const body = []
       if (state.transportError) {
@@ -698,8 +737,8 @@ window.__ModuleLoader__.load({
         const metrics = [
           {
             label: '轮询延迟',
-            value: snapshot.latencyMs == null ? '—' : `${snapshot.latencyMs} ms`,
-            sub: 'host → bridge',
+            value: gatewayStopped || snapshot.latencyMs == null ? '—' : `${snapshot.latencyMs} ms`,
+            sub: gatewayStopped ? '网关已终止' : 'host → bridge',
             title: '从 DSH 宿主探测网关、拉取状态/活动/日志的往返耗时',
           },
           {
@@ -715,7 +754,7 @@ window.__ModuleLoader__.load({
           {
             label: '网关运行',
             value: fmtUptime(uptime),
-            sub: gateway.version ? `v${gateway.version}` : '版本未知',
+            sub: gatewayStopped ? '已终止' : gateway.version ? `v${gateway.version}` : '版本未知',
           },
         ]
         body.push(
@@ -732,22 +771,37 @@ window.__ModuleLoader__.load({
               ),
             ),
           ),
-          h(
-            'div',
-            { className: 'edagw-gwbar', key: 'gwbar' },
-            h(
-              'span',
-              { className: 'edagw-gwitem edagw-mono' },
-              h('span', { className: 'edagw-dot', style: { background: snapshot.gatewayReachable ? '#34d399' : '#f87171' } }),
-              `${gateway.host || '127.0.0.1'}:${gateway.port ?? '—'}`,
-            ),
-            h('span', { className: 'edagw-sep' }),
-            h('span', null, `v${gateway.version ?? '?'}`),
-            h('span', { className: 'edagw-sep' }),
-            h('span', null, `protocol ${gateway.protocol ?? '?'}`),
-            h('span', { className: 'edagw-sep' }),
-            h('span', null, snapshot.mode === 'spawned' ? `插件自启${snapshot.pid ? ` · PID ${snapshot.pid}` : ''}` : snapshot.mode === 'attached' ? '复用已运行网关' : '模式未知'),
-          ),
+          gatewayStopped
+            ? h(
+                'div',
+                { className: 'edagw-gwbar', key: 'gwbar' },
+                h(
+                  'span',
+                  { className: 'edagw-gwitem edagw-mono' },
+                  h('span', { className: 'edagw-dot', style: { background: '#71717a' } }),
+                  '本地网关已终止',
+                ),
+                h('span', { className: 'edagw-sep' }),
+                h('span', null, '端口已释放'),
+                h('span', { className: 'edagw-sep' }),
+                h('span', null, 'MCP 已注销'),
+              )
+            : h(
+                'div',
+                { className: 'edagw-gwbar', key: 'gwbar' },
+                h(
+                  'span',
+                  { className: 'edagw-gwitem edagw-mono' },
+                  h('span', { className: 'edagw-dot', style: { background: snapshot.gatewayReachable ? '#34d399' : '#f87171' } }),
+                  `${gateway.host || '127.0.0.1'}:${gateway.port ?? '—'}`,
+                ),
+                h('span', { className: 'edagw-sep' }),
+                h('span', null, `v${gateway.version ?? '?'}`),
+                h('span', { className: 'edagw-sep' }),
+                h('span', null, `protocol ${gateway.protocol ?? '?'}`),
+                h('span', { className: 'edagw-sep' }),
+                h('span', null, snapshot.mode === 'spawned' ? `插件自启${snapshot.pid ? ` · PID ${snapshot.pid}` : ''}` : snapshot.mode === 'attached' ? '复用已运行网关' : '模式未知'),
+              ),
         )
 
         const tabs = [
@@ -818,7 +872,7 @@ window.__ModuleLoader__.load({
                   title: '立即刷新',
                   'aria-label': '立即刷新',
                   disabled: busy,
-                  onClick: () => manualRefresh(API_SNAPSHOT, 'GET'),
+                  onClick: () => manualRefresh(API_SNAPSHOT, 'GET', 'refresh'),
                 },
                 h(Icon, { name: 'refresh', size: 15 }),
               ),
@@ -856,7 +910,7 @@ window.__ModuleLoader__.load({
                   className: 'edagw-btn',
                   title: '立即拉取最新数据',
                   disabled: busy,
-                  onClick: () => manualRefresh(API_SNAPSHOT, 'GET'),
+                  onClick: () => manualRefresh(API_SNAPSHOT, 'GET', 'refresh'),
                 },
                 h(Icon, { name: 'refresh', size: 13 }),
                 '刷新',
@@ -868,10 +922,45 @@ window.__ModuleLoader__.load({
                   className: 'edagw-btn edagw-btn-primary',
                   title: '重新发现/启动网关、验证令牌并注册 MCP',
                   disabled: busy,
-                  onClick: () => manualRefresh(API_RETRY, 'POST'),
+                  onClick: () => manualRefresh(API_RETRY, 'POST', 'retry'),
                 },
                 h(Icon, { name: 'server', size: 13 }),
-                busy ? '处理中…' : '重试连接',
+                busyAction === 'retry' ? '处理中…' : '重试连接',
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'edagw-btn edagw-btn-start',
+                  title: snapshot?.settings
+                    ? gatewayRunning
+                      ? '网关正在运行；需要重启时请先点击「终止网关」'
+                      : '启动本地 easyeda-gateway 并重新注册 MCP（即使 autoStart=false 也会显式启动）'
+                    : '插件配置无效，无法启动网关',
+                  disabled: busy || !canStart,
+                  onClick: () => manualRefresh(API_START, 'POST', 'start'),
+                },
+                h(Icon, { name: 'play', size: 12 }),
+                busyAction === 'start' ? '启动中…' : '启动网关',
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: `edagw-btn edagw-btn-danger${confirmStop ? ' edagw-btn-confirm' : ''}`,
+                  title: confirmStop
+                    ? activeTasks > 0
+                      ? `有 ${activeTasks} 个进行中的任务，再次点击将中断它们、终止本地网关并释放端口`
+                      : '再次点击确认终止本地网关并释放端口'
+                    : '终止由本插件管理/复用的本地 easyeda-gateway 并释放端口（会先请求确认）',
+                  disabled: busy || !canStop,
+                  onClick: () => {
+                    if (confirmStop) manualRefresh(API_STOP, 'POST', 'stop')
+                    else setConfirmStop(true)
+                  },
+                },
+                h(Icon, { name: 'stop', size: 12 }),
+                busyAction === 'stop' ? '终止中…' : confirmStop ? '确认终止' : '终止网关',
               ),
             ),
           ),

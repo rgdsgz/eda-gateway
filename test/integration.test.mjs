@@ -5,7 +5,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
-import { ensureGateway, fetchStatus, readTokens } from '../src/gateway.js'
+import { ensureGateway, fetchStatus, probePort, readTokens, stopGateway } from '../src/gateway.js'
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -57,6 +57,16 @@ test('bundled bridge starts on a dedicated state dir and port', { timeout: 60000
     const bad = await fetchStatus({ port, token: '0'.repeat(64), timeoutMs: 2000 })
     assert.equal(bad.ok, false)
     assert.equal(bad.code, 'EDA_GATEWAY_UNAUTHORIZED')
+
+    const stopped = await stopGateway({ gatewayHome: home, port, timeoutMs: 15000 })
+    assert.equal(stopped.stopped, true)
+    assert.equal(stopped.alreadyStopped, false)
+    assert.equal(stopped.pid, pid)
+    assert.equal(stopped.port, port)
+    assert.ok(stopped.cleaned.includes('endpoint.json'))
+    assert.equal(await probePort(port, 300), null)
+    assert.equal(fs.existsSync(path.join(home, 'tokens.json')), true)
+    assert.equal(fs.existsSync(path.join(home, 'endpoint.json')), false)
   } finally {
     if (!pid) {
       try {

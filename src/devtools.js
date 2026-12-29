@@ -28,9 +28,14 @@ function clampInt(value, fallback, min, max) {
 }
 
 /**
- * @param {{ getTelemetry: (options?: {activityLimit?: number, logLines?: number}) => Promise<object>, retry: () => Promise<unknown> }} deps
+ * @param {{
+ *   getTelemetry: (options?: {activityLimit?: number, logLines?: number}) => Promise<object>,
+ *   retry: () => Promise<unknown>,
+ *   startGateway: () => Promise<unknown>,
+ *   stop: () => Promise<unknown>
+ * }} deps
  */
-export function createDevtoolsHandler({ getTelemetry, retry }) {
+export function createDevtoolsHandler({ getTelemetry, retry, startGateway, stop }) {
   return async function devtoolsHandler(req, res) {
     try {
       const url = new URL(req.url || '/', 'http://127.0.0.1')
@@ -48,14 +53,16 @@ export function createDevtoolsHandler({ getTelemetry, retry }) {
         return
       }
 
-      if (method === 'POST' && sub === '/retry') {
-        await retry()
+      if (method === 'POST' && (sub === '/retry' || sub === '/start' || sub === '/stop')) {
+        if (sub === '/retry') await retry()
+        else if (sub === '/start') await startGateway()
+        else await stop()
         const snapshot = await getTelemetry({ activityLimit: 50, logLines: 120 })
         sendJson(res, 200, { ok: true, snapshot })
         return
       }
 
-      if (sub !== '/' && sub !== '/snapshot' && sub !== '/retry') {
+      if (sub !== '/' && sub !== '/snapshot' && sub !== '/retry' && sub !== '/start' && sub !== '/stop') {
         sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: `unknown developer tools endpoint: ${sub}` } })
         return
       }

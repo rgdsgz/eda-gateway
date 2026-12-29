@@ -9,14 +9,14 @@ Connect a local **Run API Gateway** to DeepSeek Harness without hand-writing MCP
 3. **Registers MCP**: reads the agent token from `tokens.json` and registers a `streamable-http` MCP server named `easyeda-gateway` at `http://127.0.0.1:<port>/mcp`.
 4. **Registers a skill**: exposes the packaged `AGENT-SKILL.md` as the DSH runtime skill `easyeda-gateway-dsh`. It stays inside DSH — `~/.claude/skills` and Claude's config are untouched.
 5. **Diagnoses**: `eda_gateway_status` reports phase, gateway mode/PID, EDA connection, MCP state and hints; `{ "retry": true }` probes and registers again.
-6. **Developer tools**: registers an **EDA 监测** button in the conversation header that opens a live panel with gateway, EDA windows, activity and bridge logs. Data comes from a host-side, auth-protected same-origin route; no token reaches the browser. Upstream accepts only a paired panel token for `/v1/activity` and `/v1/logs`, so the host reads one from `tokens.json` for those operator calls only; the agent token stays reserved for `/v1/status` and MCP, and neither token appears in the diagnostic report, snapshot or logs. Only schedulable EDA windows (`consumer === true`) are listed and counted; operator transports such as the extension's status panel (`consumer: false`) are excluded.
+6. **Developer tools and gateway lifecycle**: registers an **EDA 监测** button in the conversation header that opens a live panel with gateway, EDA windows, activity and bridge logs. The panel footer can explicitly **start the gateway**, or **stop the gateway** after a two-step confirmation: stopping first verifies that the process command line references the `bridge.mjs` in the configured state directory, sends `SIGTERM`, waits for exit and for the port to stop answering, then unregisters MCP and enters `stopped`. Tokens, config and logs are kept so the gateway can be started again from the panel. Data comes from a host-side, auth-protected same-origin route; no token reaches the browser. Upstream accepts only a paired panel token for `/v1/activity` and `/v1/logs`, so the host reads one from `tokens.json` for those operator calls only; the agent token stays reserved for `/v1/status` and MCP, and neither token appears in the diagnostic report, snapshot or logs. Only schedulable EDA windows (`consumer === true`) are listed and counted; operator transports such as the extension's status panel (`consumer: false`) are excluded.
 
 ## After installation
 
 - 13 MCP tools: `mcp__easyeda-gateway__eda_context`, `eda_api`, `eda_project`, `eda_library`, `eda_call`, `eda_script`, `eda_pcb`, `eda_schematic`, `eda_check`, `eda_export`, `eda_task`, `eda_view`, `eda_order` (prefixed with `mcp__<serverName>__`).
 - Skill `easyeda-gateway-dsh` (DSH lets a nearer skill scope shadow a global skill of the same name; the DSH-specific name avoids being hidden by a Claude Code / Skills Manager `easyeda-gateway` entry).
 - Tool `eda_gateway_status`.
-- The conversation-header **EDA 监测** button and live panel (overview / activity / logs, 2 s polling, refresh and retry).
+- The conversation-header **EDA 监测** button and live panel (overview / activity / logs, 2 s polling, refresh, retry, start gateway and confirmed stop gateway).
 
 ## Multiple windows (bundled upstream 2.1.0)
 
@@ -39,7 +39,7 @@ Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-e
 | `gatewayHome` | `%LOCALAPPDATA%\easyeda-gateway` | Gateway state directory (`endpoint.json`, `tokens.json`, `config.json`). Falls back to `EASYEDA_GATEWAY_HOME`. |
 | `serverName` | `easyeda-gateway` | MCP server name; tools become `mcp__<serverName>__*`. |
 | `portRange` | `[49800, 49809]` | Loopback port range used for discovery and startup. |
-| `autoStart` | `true` | Start the bundled bridge when no gateway answers. |
+| `autoStart` | `true` | Start the bundled bridge when no gateway answers. When `false`, the panel's **启动网关** button can still start it explicitly. |
 | `probeTimeoutMs` | `1500` | Per-probe health timeout. |
 | `startupTimeoutMs` | `15000` | Wait for readiness after spawning. |
 | `toolCallTimeoutMs` | `630000` | DSH MCP client timeout per tool call (max `3600000`); the upstream `eda_pcb` task limit is `600000`. |
@@ -49,7 +49,7 @@ Long-running `eda_pcb` operations (such as autorouting) can take up to 600 secon
 
 ## Sharing the gateway with other agents
 
-The default state directory is the upstream Run API Gateway default. If Claude Code already runs a gateway there, DSH attaches to it (`mode: attached`) instead of starting a second one; if not, DSH starts the bundled bridge (`mode: spawned`). Disabling the plugin does not kill the gateway process.
+The default state directory is the upstream Run API Gateway default. If Claude Code already runs a gateway there, DSH attaches to it (`mode: attached`) instead of starting a second one; if not, DSH starts the bundled bridge (`mode: spawned`). Disabling or uninstalling the plugin does not kill the gateway process. Only an explicit, twice-confirmed **终止网关** in the EDA monitoring panel stops the local gateway for the configured `gatewayHome`, after verifying its command line; confirm first if other agents share that gateway.
 
 The EDA extension connects to only one gateway at a time. Do not run two gateways on the same range expecting both to receive EDA tasks. To use a fully separate state directory, set `gatewayHome`, stop the other gateway, and remember the extension will connect to whichever gateway it discovers first (`lastPort`, then the lowest responsive port).
 
@@ -61,3 +61,9 @@ Call `eda_gateway_status` first and look at `phase`, `eda.connected`, `lastError
 - `EDA_GATEWAY_NO_TOKEN` / `EDA_GATEWAY_UNAUTHORIZED` — the stored token is missing or invalid; re-pair in EDA (turn the bridge on again).
 - `EDA_GATEWAY_UNAVAILABLE` — no gateway in the range and auto-start failed; check the port, `gatewayHome`, and run `node bridge.mjs` manually to see its error.
 - `EDA_GATEWAY_MCP_REGISTER_FAILED` — DSH-side registration failed; usually a server-name collision, so change `serverName`.
+- `EDA_GATEWAY_NOT_MANAGED` — no trustworthy gateway endpoint exists in the state directory; nothing was stopped.
+- `EDA_GATEWAY_STOP_UNVERIFIED` — the process is alive, but its command line could not be confirmed to reference `bridge.mjs` in the configured state directory, so no signal was sent.
+- `EDA_GATEWAY_STOP_TIMEOUT` / `EDA_GATEWAY_STOP_FAILED` — waiting for exit timed out or the signal could not be delivered.
+- `EDA_GATEWAY_STOP_PORT_BUSY` — the gateway process exited but the port still answers `/v1/health`. MCP is unregistered, the phase is `failed`, and `lastError.gatewayGone` is `true`.
+
+The panel's **启动网关** / **终止网关** buttons move `phase` through `starting` / `stopping` to `ready` / `stopped`; `failed` reports the control error and hints. Calling `eda_gateway_status({ "retry": true })` while `stopped` starts the gateway again. Stopping affects only the local gateway process, not the EDA extension panel; the extension reconnects after the gateway is restarted.

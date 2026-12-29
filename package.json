@@ -1,7 +1,7 @@
 {
   "name": "dsh-eda-gateway",
-  "version": "0.3.0",
-  "description": "Use JLCEDA / EasyEDA Pro from DeepSeek Harness through the local Run API Gateway: automatic MCP setup, bundled gateway bridge and connection diagnostics.",
+  "version": "0.4.0",
+  "description": "Use JLCEDA / EasyEDA Pro from DeepSeek Harness through the local Run API Gateway: automatic MCP setup, bundled gateway bridge, safe in-DSH start/stop controls and connection diagnostics.",
   "type": "module",
   "license": "Apache-2.0",
   "icon": "./icon.svg",

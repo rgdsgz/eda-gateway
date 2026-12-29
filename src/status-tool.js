@@ -11,6 +11,8 @@ export const PHASE_LABELS = {
   starting: '正在发现/启动本地网关…',
   connecting: '正在验证令牌并注册 MCP…',
   ready: '就绪',
+  stopping: '正在终止本地网关…',
+  stopped: '已终止（端口已释放）',
   failed: '失败',
 }
 
@@ -40,6 +42,18 @@ export function buildHints(state, config) {
   if (code === 'EDA_GATEWAY_STATUS_FAILED' || code === 'EDA_GATEWAY_NO_TOKEN') {
     hints.push('先确认 /v1/health 正常，再检查网关状态目录 permissions 与 tokens.json 是否为合法 JSON。')
   }
+  if (code === 'EDA_GATEWAY_NOT_MANAGED') {
+    hints.push('状态目录里没有可核验的 easyeda-gateway endpoint.json，因此没有终止任何进程。可重新启动网关，或在任务管理器确认实际运行的服务。')
+  }
+  if (code === 'EDA_GATEWAY_STOP_UNVERIFIED') {
+    hints.push('为避免误杀其它 Node/DSH 进程，插件拒绝了这次终止：PID 的命令行与当前网关状态目录不匹配或无法读取。可在任务管理器按 PID 手动确认后结束它，再点「重试连接」。')
+  }
+  if (code === 'EDA_GATEWAY_STOP_TIMEOUT' || code === 'EDA_GATEWAY_STOP_FAILED') {
+    hints.push('网关进程未能在规定时间内退出：可稍后重试「终止网关」，或以管理员身份检查该 PID 是否仍有权限占用。')
+  }
+  if (code === 'EDA_GATEWAY_STOP_PORT_BUSY') {
+    hints.push('网关进程已经退出，但端口仍有程序响应 /v1/health。请检查是否有其它 EDA 窗口或手动启动的 gateway 占用了端口，再重试启动或终止。')
+  }
 
   if (state.gateway?.pairingCode) {
     hints.push(
@@ -67,7 +81,17 @@ export function buildHints(state, config) {
     hints.push(
       '本次会话的网关由插件在后台启动（bridge 进程独立于插件生命周期，插件卸载不会结束它）。' +
         (state.pid ? `pid=${state.pid}。` : '') +
-        '需要停止时可在任务管理器结束该进程，或使用网关服务目录里的 stop 脚本。',
+        '需要停止时打开 DSH 的 EDA 监测 →「终止网关」，停止后端口会释放。',
+    )
+  }
+  if (state.phase === 'ready' && state.gateway) {
+    hints.push('用完后可在 DSH 的 EDA 监测点击「终止网关」释放本地端口；停止后仍可在面板点击「启动网关」重新拉起。')
+  }
+  if (state.phase === 'stopped') {
+    hints.push(
+      config?.autoStart === false
+        ? '网关已终止，端口已释放，MCP 已注销。需要继续使用时，在 EDA 监测点击「启动网关」（会显式启动，不受 autoStart=false 限制）。'
+        : '网关已终止，端口已释放，MCP 已注销。需要继续使用时，在 EDA 监测点击「启动网关」，或调用 eda_gateway_status 并传 retry:true。',
     )
   }
   if (state.phase === 'failed' || state.phase === 'idle' || state.phase === 'starting') {
