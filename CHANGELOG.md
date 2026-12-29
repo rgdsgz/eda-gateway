@@ -6,6 +6,38 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-29
+
+### Fixed
+
+- **Stopping the gateway on a slow Windows host.** The PID-reuse check reads
+  the process command line through Windows PowerShell and CIM. It used a
+  single 5 s timeout, so on a cold or busy machine (seen on the Node 24 CI
+  runner, where `test/integration.test.mjs` failed with
+  `EDA_GATEWAY_STOP_UNVERIFIED` after ~6 s) the query timed out and
+  `stopGateway` refused to signal a live gateway. Each query now gets a 15 s
+  budget and is retried once when PowerShell times out, fails to spawn or
+  exits non-zero. A clean query that returns no output (the process is gone)
+  is still a single attempt, so a genuinely unavailable command line is still
+  reported and never bypasses the verification. `stopGateway` forwards the
+  new `commandTimeoutMs` / `commandAttempts` settings through
+  `inspectBridgeProcess` to `readProcessCommandLine`; both are exported and
+  keep their defaults (15000 ms, 2 attempts).
+
+### Tests
+
+- 71 tests: the previous 65 plus 6 gateway tests covering the retry after a
+  Windows CIM timeout, the longer 15 s budget, no retry when the query
+  answers with empty output, bounded attempts, retry after a non-zero exit,
+  `inspectBridgeProcess` verification after a slow first query, and
+  forwarding of the query settings from `stopGateway`.
+
+### Verified
+
+- On 2026-12-29 a real Windows run of `readProcessCommandLine(process.pid)`
+  with the new defaults returned the live command line in about 1.1 s;
+  `npm test` passed 71/71 locally.
+
 ## [0.5.1] - 2026-12-29
 
 ### Fixed

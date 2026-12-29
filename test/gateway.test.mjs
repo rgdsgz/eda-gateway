@@ -6,11 +6,14 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   GatewayUnavailableError,
+  PROCESS_COMMAND_ATTEMPTS,
+  PROCESS_COMMAND_TIMEOUT_MS,
   discoverGateway,
   ensureGateway,
   fetchStatus,
   inspectBridgeProcess,
   probePort,
+  readProcessCommandLine,
   readPanelToken,
   stopGateway,
   waitForGateway,
@@ -203,6 +206,113 @@ test('inspectBridgeProcess verifies only the managed bridge script', () => {
     assert.equal(dead.alive, false)
     assert.equal(dead.verified, false)
     assert.equal(inspectBridgeProcess(0, options).verified, false)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('readProcessCommandLine on Windows retries a timed-out CIM query with a longer budget', () => {
+  const calls = []
+  const timeoutError = Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), { code: 'ETIMEDOUT' })
+  const spawnSyncImpl = (command, args, options) => {
+    calls.push({ command, args, options })
+    if (calls.length === 1) return { error: timeoutError, status: null, stdout: '', stderr: '' }
+    return {
+      status: 0,
+      stdout: '\uFEFF"C:\\Program Files\\nodejs\\node.exe" "C:\\state\\bridge.mjs" --gateway-home C:\\state\r\n',
+      stderr: '',
+    }
+  }
+  const commandLine = readProcessCommandLine(43210, { platform: 'win32', spawnSyncImpl })
+  assert.equal(commandLine, '"C:\\Program Files\\nodejs\\node.exe" "C:\\state\\bridge.mjs" --gateway-home C:\\state')
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].command, 'powershell.exe')
+  assert.deepEqual(calls[0].args.slice(0, 4), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command'])
+  assert.equal(calls[0].options.timeout, PROCESS_COMMAND_TIMEOUT_MS)
+  assert.equal(calls[1].options.timeout, PROCESS_COMMAND_TIMEOUT_MS)
+  assert.ok(PROCESS_COMMAND_TIMEOUT_MS >= 15000)
+  assert.equal(PROCESS_COMMAND_ATTEMPTS, 2)
+})
+
+test('readProcessCommandLine does not retry when the query answers with empty output', () => {
+  const calls = []
+  const spawnSyncImpl = () => {
+    calls.push(1)
+    return { status: 0, stdout: '', stderr: '' }
+  }
+  assert.equal(readProcessCommandLine(43210, { platform: 'win32', spawnSyncImpl }), null)
+  assert.equal(calls.length, 1)
+})
+
+test('readProcessCommandLine gives up after the configured attempts', () => {
+  let calls = 0
+  const timeoutError = Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })
+  const spawnSyncImpl = () => {
+    calls += 1
+    return { error: timeoutError, status: null, stdout: '' }
+  }
+  assert.equal(readProcessCommandLine(43210, { platform: 'win32', spawnSyncImpl }), null)
+  assert.equal(calls, PROCESS_COMMAND_ATTEMPTS)
+  calls = 0
+  assert.equal(readProcessCommandLine(43210, { platform: 'win32', spawnSyncImpl, attempts: 3 }), null)
+  assert.equal(calls, 3)
+})
+
+test('readProcessCommandLine still reports the command line when PowerShell exits non-zero once', () => {
+  let calls = 0
+  const spawnSyncImpl = () => {
+    calls += 1
+    if (calls === 1) return { status: 1, stdout: '', stderr: 'CIM is busy' }
+    return { status: 0, stdout: 'node C:\\state\\bridge.mjs', stderr: '' }
+  }
+  assert.equal(readProcessCommandLine(43210, { platform: 'win32', spawnSyncImpl }), 'node C:\\state\\bridge.mjs')
+  assert.equal(calls, 2)
+})
+
+test('inspectBridgeProcess tolerates one slow Windows command-line query', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-eda-gateway-inspect-retry-'))
+  try {
+    const scriptPath = path.join(home, 'bridge.mjs')
+    const calls = []
+    const timeoutError = Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })
+    const spawnSyncImpl = (command, args, options) => {
+      calls.push(options.timeout)
+      if (calls.length === 1) return { error: timeoutError, status: null, stdout: '' }
+      return { status: 0, stdout: `"C:\\Program Files\\nodejs\\node.exe" "${scriptPath}" --gateway-home "${home}"`, stderr: '' }
+    }
+    const inspected = inspectBridgeProcess(43210, {
+      gatewayHome: home,
+      platform: 'win32',
+      killImpl: () => true,
+      spawnSyncImpl,
+    })
+    assert.equal(inspected.alive, true)
+    assert.equal(inspected.verified, true)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0], PROCESS_COMMAND_TIMEOUT_MS)
+    assert.equal(calls[1], PROCESS_COMMAND_TIMEOUT_MS)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('stopGateway forwards the command-line query timeout and attempts to inspection', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-eda-gateway-stop-inspect-'))
+  try {
+    fs.writeFileSync(path.join(home, 'endpoint.json'), JSON.stringify({ service: 'easyeda-gateway', port: 49800, pid: 43210 }))
+    let seen = null
+    const result = await stopGateway({
+      gatewayHome: home,
+      port: 49800,
+      inspectImpl: (pid, options) => {
+        seen = options
+        return { alive: false, verified: false, reason: 'process is not running' }
+      },
+    })
+    assert.equal(result.alreadyStopped, true)
+    assert.equal(seen.commandTimeoutMs, PROCESS_COMMAND_TIMEOUT_MS)
+    assert.equal(seen.commandAttempts, PROCESS_COMMAND_ATTEMPTS)
+    assert.equal(seen.gatewayHome, home)
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }

@@ -70,7 +70,7 @@ Call `eda_gateway_status` first and look at `phase`, `eda.connected`, `lastError
 - `EDA_GATEWAY_UNAVAILABLE` — no gateway in the range and auto-start failed; check the port, `gatewayHome`, and run `node bridge.mjs` manually to see its error.
 - `EDA_GATEWAY_MCP_REGISTER_FAILED` — DSH-side registration failed; usually a server-name collision, so change `serverName`.
 - `EDA_GATEWAY_NOT_MANAGED` — no trustworthy gateway endpoint exists in the state directory; nothing was stopped.
-- `EDA_GATEWAY_STOP_UNVERIFIED` — the process is alive, but its command line could not be confirmed to reference `bridge.mjs` in the configured state directory, so no signal was sent.
+- `EDA_GATEWAY_STOP_UNVERIFIED` — the process is alive, but its command line could not be confirmed to reference `bridge.mjs` in the configured state directory, so no signal was sent. On Windows the PowerShell/CIM query gets a 15 s budget per attempt and is retried once on a timeout, spawn error or non-zero exit before giving up; a clean query with no output (process gone) is not retried.
 - `EDA_GATEWAY_STOP_TIMEOUT` / `EDA_GATEWAY_STOP_FAILED` — waiting for exit timed out or the signal could not be delivered.
 - `EDA_GATEWAY_STOP_PORT_BUSY` — the gateway process exited but the port still answers `/v1/health`. MCP is unregistered, the phase is `failed`, and `lastError.gatewayGone` is `true`.
 

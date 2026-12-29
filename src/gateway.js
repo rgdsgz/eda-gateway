@@ -185,24 +185,49 @@ function processIsAlive(pid, killImpl) {
 }
 
 /**
+ * Timeout for one process command-line query. Windows has to cold-start
+ * Windows PowerShell and its CIM/WMI stack; on a busy machine that regularly
+ * takes more than the old 5 s budget, so a single slow query is retried.
+ */
+export const PROCESS_COMMAND_TIMEOUT_MS = 15000
+/** Attempts per command-line query before reporting it unavailable. */
+export const PROCESS_COMMAND_ATTEMPTS = 2
+
+function runCommandQuery(spawnSyncImpl, command, args, timeoutMs) {
+  let result
+  try {
+    result = spawnSyncImpl(command, args, { encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+  } catch {
+    return { ok: false, commandLine: null }
+  }
+  // A timeout, spawn error or non-zero exit is an infrastructure failure, not
+  // an answer: the caller may retry. A clean exit with empty output means the
+  // query really produced nothing (e.g. the process is gone), so do not retry.
+  if (!result || result.error || result.status !== 0 || typeof result.stdout !== 'string') {
+    return { ok: false, commandLine: null }
+  }
+  return { ok: true, commandLine: result.stdout.replace(/^\uFEFF/, '').trim() || null }
+}
+
+/**
  * Read a process command line without pulling in any dependency. Windows uses
  * the built-in CIM cmdlet through Windows PowerShell; POSIX reads /proc (Linux)
  * or falls back to ps. Returns null when the command line is unavailable.
+ *
+ * A failed query (timeout, spawn error, non-zero exit) is retried up to
+ * `attempts` times, each with a fresh `timeoutMs` budget. Set `attempts: 1` to
+ * get the old single-shot behaviour.
  */
-export function readProcessCommandLine(pid, { platform = process.platform, spawnSyncImpl = spawnSync } = {}) {
+export function readProcessCommandLine(
+  pid,
+  {
+    platform = process.platform,
+    spawnSyncImpl = spawnSync,
+    timeoutMs = PROCESS_COMMAND_TIMEOUT_MS,
+    attempts = PROCESS_COMMAND_ATTEMPTS,
+  } = {},
+) {
   try {
-    if (platform === 'win32') {
-      const script =
-        `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue; ` +
-        'if ($p) { [Console]::Out.Write([string]$p.CommandLine) }'
-      const result = spawnSyncImpl(
-        'powershell.exe',
-        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
-        { encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 64 * 1024 },
-      )
-      if (result?.error || result?.status !== 0 || typeof result.stdout !== 'string') return null
-      return result.stdout.replace(/^\uFEFF/, '').trim() || null
-    }
     if (platform === 'linux') {
       try {
         return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ').trim() || null
@@ -210,13 +235,21 @@ export function readProcessCommandLine(pid, { platform = process.platform, spawn
         return null
       }
     }
-    const result = spawnSyncImpl('ps', ['-p', String(pid), '-o', 'command='], {
-      encoding: 'utf8',
-      timeout: 5000,
-      maxBuffer: 64 * 1024,
-    })
-    if (result?.error || result?.status !== 0 || typeof result.stdout !== 'string') return null
-    return result.stdout.trim() || null
+    const win32 = platform === 'win32'
+    const script =
+      `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue; ` +
+      'if ($p) { [Console]::Out.Write([string]$p.CommandLine) }'
+    const command = win32 ? 'powershell.exe' : 'ps'
+    const args = win32
+      ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script]
+      : ['-p', String(pid), '-o', 'command=']
+    const perAttemptTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : PROCESS_COMMAND_TIMEOUT_MS
+    const maxAttempts = Number.isInteger(attempts) && attempts > 0 ? attempts : 1
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const { ok, commandLine } = runCommandQuery(spawnSyncImpl, command, args, perAttemptTimeout)
+      if (ok) return commandLine
+    }
+    return null
   } catch {
     return null
   }
@@ -235,13 +268,15 @@ export function inspectBridgeProcess(
     spawnSyncImpl = spawnSync,
     killImpl = (target, signal) => process.kill(target, signal),
     readCommandLineImpl,
+    commandTimeoutMs = PROCESS_COMMAND_TIMEOUT_MS,
+    commandAttempts = PROCESS_COMMAND_ATTEMPTS,
   } = {},
 ) {
   if (!Number.isInteger(pid) || pid <= 0) return { alive: false, verified: false, reason: 'invalid pid' }
   if (!processIsAlive(pid, killImpl)) return { alive: false, verified: false, reason: 'process is not running' }
   const commandLine = readCommandLineImpl
     ? readCommandLineImpl(pid)
-    : readProcessCommandLine(pid, { platform, spawnSyncImpl })
+    : readProcessCommandLine(pid, { platform, spawnSyncImpl, timeoutMs: commandTimeoutMs, attempts: commandAttempts })
   if (!commandLine) return { alive: true, verified: false, reason: 'command line is unavailable' }
   const expected = canonicalPath(path.resolve(gatewayHome, 'bridge.mjs'))
   if (!canonicalPath(commandLine).includes(expected)) {
@@ -293,6 +328,8 @@ export async function stopGateway({
   killImpl = (target, signal) => process.kill(target, signal),
   probeImpl = probePort,
   sleepImpl = sleep,
+  commandTimeoutMs = PROCESS_COMMAND_TIMEOUT_MS,
+  commandAttempts = PROCESS_COMMAND_ATTEMPTS,
 } = {}) {
   if (!gatewayHome || typeof gatewayHome !== 'string') {
     throw new GatewayControlError('EDA_GATEWAY_NOT_MANAGED', 'gatewayHome is required to stop the local gateway')
@@ -316,7 +353,13 @@ export async function stopGateway({
     )
   }
 
-  const inspected = inspectImpl(pid, { gatewayHome, platform, spawnSyncImpl })
+  const inspected = inspectImpl(pid, {
+    gatewayHome,
+    platform,
+    spawnSyncImpl,
+    commandTimeoutMs,
+    commandAttempts,
+  })
   if (!inspected?.alive) {
     const cleaned = cleanupGatewayFiles(gatewayHome, pid)
     return { pid, port: targetPort, stopped: true, alreadyStopped: true, cleaned }
