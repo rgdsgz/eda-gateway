@@ -11,10 +11,11 @@
  * token or a missing gateway never makes the plugin itself fail to load.
  */
 import { normalizeConfig } from './config.js'
-import { ensureGateway, fetchStatus, readTokens, probePort, describeError } from './gateway.js'
+import { ensureGateway, fetchStatus, fetchJson, readTokens, readPanelToken, probePort, describeError } from './gateway.js'
 import { buildSkillRegistration, EDA_TOOL_NAMES, prefixedToolName, SKILL_NAME } from './skill.js'
 import { PHASE_LABELS, buildHints, createStatusToolDefinition } from './status-tool.js'
 import { readUpstreamInfo } from './upstream.js'
+import { createDevtoolsHandler, DEVTOOLS_ROUTE_PREFIX } from './devtools.js'
 
 const nowIso = () => new Date().toISOString()
 
@@ -38,11 +39,28 @@ function summarizeGateway(gateway) {
   }
 }
 
+function isConsumerWindow(entry) {
+  return Boolean(entry) && entry.consumer === true
+}
+
 function toEdaState(statusData) {
-  const consumer = statusData?.consumer && typeof statusData.consumer === 'object' ? statusData.consumer : null
+  // bridge >= 2.1.0 reports `client` (the preferred consumer) plus `windows`
+  // and `clients`; 2.0.x only reported `consumer`. Accept both shapes, but only
+  // count schedulable EDA windows: operator transports (the extension's status
+  // panel, auth/operator clients) also appear in `windows` with consumer:false.
+  const client =
+    statusData?.client && typeof statusData.client === 'object'
+      ? statusData.client
+      : statusData?.consumer && typeof statusData.consumer === 'object'
+        ? statusData.consumer
+        : null
+  const windows = Array.isArray(statusData?.windows) ? statusData.windows.filter(isConsumerWindow) : []
   return {
-    connected: consumer?.online === true,
-    consumer,
+    connected: client?.online === true || windows.some((entry) => entry.online === true),
+    client,
+    windows,
+    onlineClients: windows.filter((entry) => entry.online === true).length || (client?.online === true ? 1 : 0),
+    consumer: client, // backward-compatible alias for consumers of the diagnostic report
     tasks: statusData?.tasks ?? null,
   }
 }
@@ -58,8 +76,10 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
   const ensureGatewayImpl = options.ensureGateway ?? ensureGateway
   const fetchStatusImpl = options.fetchStatus ?? fetchStatus
   const readTokensImpl = options.readTokens ?? readTokens
+  const readPanelTokenImpl = options.readPanelToken ?? readPanelToken
   const probePortImpl = options.probePort ?? probePort
   const buildSkillImpl = options.buildSkillRegistration ?? buildSkillRegistration
+  const fetchJsonImpl = options.fetchJson ?? fetchJson
 
   let config = null
   let configError = null
@@ -77,7 +97,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
     mode: null,
     pid: null,
     tokenPresent: false,
-    eda: { connected: false, consumer: null, tasks: null },
+    eda: { connected: false, client: null, windows: [], onlineClients: 0, consumer: null, tasks: null },
     mcp: null,
     skill: { name: SKILL_NAME, registered: false },
     tools: [],
@@ -96,7 +116,9 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
   let toolDisposer = null
   let skillDisposer = null
   let mcpDisposer = null
+  let devtoolsDisposer = null
   let currentToken = null
+  let lastStatus = null
 
   function disposeMcp() {
     if (mcpDisposer) {
@@ -136,6 +158,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
           const status = await fetchStatusImpl({ port, token: currentToken, timeoutMs: config.probeTimeoutMs })
           state.live.statusOk = status.ok
           if (status.ok) {
+            lastStatus = status.data
             state.eda = toEdaState(status.data)
           } else if (status.error) {
             state.live.error = status.error
@@ -182,6 +205,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       if (!status.ok) {
         throw codedError(status.code || 'EDA_GATEWAY_STATUS_FAILED', status.error || 'gateway status request failed')
       }
+      lastStatus = status.data
       state.eda = toEdaState(status.data)
 
       const entry = {
@@ -269,7 +293,12 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       )
     }
     lines.push(`- agent 令牌: ${state.tokenPresent ? 'tokens.json 中已找到' : '未找到'}`)
-    lines.push(`- EDA 扩展: ${state.eda.connected ? '已连接' : '未连接'}` + (state.eda.consumer ? ` · consumer=${JSON.stringify(state.eda.consumer).slice(0, 400)}` : ''))
+    lines.push(
+      `- EDA 扩展: ${state.eda.connected ? '已连接' : '未连接'}` +
+        (state.eda.onlineClients ? ` · 在线窗口 ${state.eda.onlineClients}` : '') +
+        (state.eda.windows?.length ? ` · ${state.eda.windows.map((w) => w?.project?.name || w?.page?.name || w?.clientId || '未知窗口').join('、')}` : '') +
+        (state.eda.client ? ` · client=${JSON.stringify(state.eda.client).slice(0, 400)}` : ''),
+    )
     lines.push(`- DSH MCP: ${mcpText}`)
     if (config) lines.push(`- MCP 工具超时: ${config.toolCallTimeoutMs} ms（长耗时 EDA 操作可等这么久；可在插件配置 toolCallTimeoutMs 调整）`)
     lines.push(`- 技能: ${state.skill.registered ? `${state.skill.name} 已注册` : '未注册'}`)
@@ -337,8 +366,103 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
     return buildReport()
   }
 
+  /**
+   * Snapshot for the in-DSH developer tools. Reads the gateway's status,
+   * recent task activity and log tail server-side. Activity and logs are
+   * operator endpoints: the gateway only accepts a paired panel token for
+   * them (the agent token is valid for /v1/status and MCP only). Both tokens
+   * stay inside the host process and never leave it.
+   */
+  async function getTelemetry({ activityLimit = 50, logLines = 120 } = {}) {
+    const startedAt = Date.now()
+    const report = await getReport()
+    const limit = Math.max(1, Math.min(200, Number(activityLimit) || 50))
+    const tail = Math.max(1, Math.min(200, Number(logLines) || 120))
+    const statusWindows = Array.isArray(lastStatus?.windows) ? lastStatus.windows.filter(isConsumerWindow) : []
+    const statusConsumerIds = new Set(statusWindows.map((entry) => entry.clientId).filter(Boolean))
+    const telemetry = {
+      ok: report.ok,
+      phase: report.phase,
+      summary: report.summary,
+      checkedAt: report.checkedAt,
+      serverTime: nowIso(),
+      latencyMs: Date.now() - startedAt,
+      gateway: report.gateway,
+      mode: report.mode,
+      pid: report.pid,
+      gatewayReachable: report.gatewayReachable,
+      tokenPresent: report.tokenPresent,
+      eda: report.eda,
+      status: lastStatus
+        ? {
+            service: lastStatus.service,
+            version: lastStatus.version,
+            protocol: lastStatus.protocol,
+            uptime: lastStatus.uptime,
+            client: lastStatus.client ?? lastStatus.consumer ?? null,
+            clients: Array.isArray(lastStatus.clients)
+              ? lastStatus.clients.filter((entry) => entry && statusConsumerIds.has(entry.clientId))
+              : [],
+            windows: statusWindows,
+            tasks: lastStatus.tasks ?? null,
+          }
+        : null,
+      mcp: report.mcp,
+      skill: report.skill,
+      tools: report.tools,
+      upstream: report.upstream,
+      hints: report.hints,
+      lastError: report.lastError,
+      settings: report.settings,
+      activity: [],
+      logs: [],
+      sources: { activity: null, logs: null },
+    }
+    const port = report.gateway?.port
+    if (config && port && currentToken && report.gatewayReachable !== false) {
+      const timeoutMs = Math.max(config.probeTimeoutMs, 2000)
+      const base = `http://127.0.0.1:${port}`
+      let panelToken = null
+      try {
+        panelToken = readPanelTokenImpl(config.gatewayHome)
+      } catch (error) {
+        panelToken = null
+      }
+      if (!panelToken) {
+        const error = 'tokens.json 中没有已配对的 panel 令牌'
+        telemetry.sources.activity = { ok: false, error }
+        telemetry.sources.logs = { ok: false, error }
+        telemetry.latencyMs = Date.now() - startedAt
+        telemetry.serverTime = nowIso()
+        return telemetry
+      }
+      const [activity, logs] = await Promise.all([
+        fetchJsonImpl(`${base}/v1/activity?limit=${limit}`, { token: panelToken, timeoutMs }),
+        fetchJsonImpl(`${base}/v1/logs?tail=${tail}`, { token: panelToken, timeoutMs }),
+      ])
+      if (activity.ok && activity.body?.ok === true && Array.isArray(activity.body.data?.activity)) {
+        telemetry.activity = activity.body.data.activity
+        telemetry.sources.activity = { ok: true }
+      } else {
+        telemetry.sources.activity = {
+          ok: false,
+          error: activity.error || `HTTP ${activity.status ?? 0}`,
+        }
+      }
+      if (logs.ok && logs.body?.ok === true && Array.isArray(logs.body.data?.lines)) {
+        telemetry.logs = logs.body.data.lines
+        telemetry.sources.logs = { ok: true }
+      } else {
+        telemetry.sources.logs = { ok: false, error: logs.error || `HTTP ${logs.status ?? 0}` }
+      }
+    }
+    telemetry.latencyMs = Date.now() - startedAt
+    telemetry.serverTime = nowIso()
+    return telemetry
+  }
+
   function install() {
-    const controller = { getReport, start, dispose }
+    const controller = { getReport, getTelemetry, start, dispose }
 
     if (configError) {
       state.phase = 'failed'
@@ -363,6 +487,24 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       }
       state.tools = EDA_TOOL_NAMES.map((name) => prefixedToolName(config.serverName, name))
       state.hints = buildHints(state, config)
+
+      try {
+        if (typeof ctx.webServer?.register === 'function') {
+          const handler = createDevtoolsHandler({
+            getTelemetry,
+            retry: () => getReport({ retry: true }),
+          })
+          devtoolsDisposer = ctx.webServer.register({
+            kind: 'prefix',
+            path: DEVTOOLS_ROUTE_PREFIX,
+            handler,
+            auth: 'required',
+          })
+        }
+      } catch (error) {
+        state.devtoolsError = describeError(error)
+        logger.warn?.(`[eda-gateway] could not register the developer tools route: ${state.devtoolsError}`)
+      }
     }
     state.updatedAt = nowIso()
     return controller
@@ -372,7 +514,7 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
     if (disposed) return
     disposed = true
     disposeMcp()
-    for (const disposeResource of [skillDisposer, toolDisposer]) {
+    for (const disposeResource of [devtoolsDisposer, skillDisposer, toolDisposer]) {
       if (typeof disposeResource === 'function') {
         try {
           disposeResource()
@@ -381,11 +523,12 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
         }
       }
     }
+    devtoolsDisposer = null
     skillDisposer = null
     toolDisposer = null
     state.updatedAt = nowIso()
     logger.info?.('[eda-gateway] disposed')
   }
 
-  return { install, start, getReport, dispose }
+  return { install, start, getReport, getTelemetry, dispose }
 }

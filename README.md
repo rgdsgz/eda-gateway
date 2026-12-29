@@ -2,16 +2,21 @@
 
 [![CI](https://github.com/rgdsgz/eda-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rgdsgz/eda-gateway/actions/workflows/ci.yml)
 
-在 **DeepSeek Harness (DSH)** 里通过本地 Run API Gateway 操作 **嘉立创EDA专业版**：自动连接（或按需启动）本地 `easyeda-gateway`，把 13 个 EDA 工具注册成 DSH MCP 工具，并注册一份 DSH 专属的 `easyeda-gateway-dsh` 技能。
+在 **DeepSeek Harness (DSH)** 里通过本地 Run API Gateway 操作 **嘉立创EDA专业版**：自动连接（或按需启动）本地 `easyeda-gateway`，把 13 个 EDA 工具注册成 DSH MCP 工具，注册一份 DSH 专属的 `easyeda-gateway-dsh` 技能，并在 DSH 内提供开发者工具实时查看网关、EDA 窗口、任务活动和日志。
 
 - 以 npm 包 `dsh-eda-gateway` 安装；之后在 DSH 的插件页里就能更新。
 - 无需另装 Node：启动网关时使用 DSH 自带的 Node/Electron 运行时。
 - 不写 `~/.claude/skills`，不改 Claude 的 `.claude.json`；技能用 DSH 的 `ctx.skills.register()` 只注册在 DSH 内。
+- 内置的上游 `eext-run-api-gateway` 2.1.0 支持多 EDA 窗口：工具可传 `window` 选择目标工程/窗口，忙碌窗口不会再让整个网关拒绝任务。
 - 全部走本地回环（`127.0.0.1`），不需要远程服务或云账号。
 
 ## 效果展示
 
-以下是在 DSH 中用 `dsh-eda-gateway` 操作嘉立创EDA专业版的飞控板示例工程（FLY-FC）效果图：
+以下是在 DSH 中使用 `dsh-eda-gateway` 的效果图：先在「EDA 监测」面板中实时查看网关、EDA 窗口与任务状态，再查看用它操作嘉立创EDA专业版完成的飞控板示例工程（FLY-FC）设计图。
+
+![效果展示：DSH 内的 EDA 监测面板](docs/images/preview-eda-devtools.png)
+
+*EDA 监测面板：实时显示网关运行状态、两个在线的 EDA 窗口、进行中与排队任务、MCP/技能连接状态，并可切换到最近任务活动与 bridge 运行日志。*
 
 ![效果展示：飞控板原理图功能分区](docs/images/preview-schematic-function-zones.png)
 
@@ -31,7 +36,7 @@
 | --- | --- |
 | 系统 | Windows 10/11（本插件只做 Windows） |
 | DSH | 0.3.x 或 0.4.x（≥ 0.3.0-rc.5；0.2.4 已在 0.4.0-rc.1 验证） |
-| EDA | 嘉立创EDA专业版 4.1.x 系列（已在 4.1.140 验证） |
+| EDA | 嘉立创EDA专业版 4.1.x 系列（已在 4.1.148 验证） |
 | EDA 扩展 | 安装 [Run API Gateway 扩展](https://github.com/easyeda/eext-run-api-gateway) |
 
 安装扩展后，在 EDA 里打开 **Run API Gateway** 面板并点击 **开启桥接**。EDA 扩展只在状态面板打开时才执行任务；关掉面板会断开桥接（关设置页不受影响）。
@@ -51,7 +56,8 @@
 1. 启用 `eda-gateway` 插件。启用后 DSH 里会出现：
    - MCP 服务器 `easyeda-gateway` 的 13 个工具：`mcp__easyeda-gateway__eda_context` 等（工具名前缀随 `serverName` 配置变化）；
    - 技能 `easyeda-gateway-dsh`；
-   - 诊断工具 `eda_gateway_status`。
+   - 诊断工具 `eda_gateway_status`；
+   - 对话页右上角的 **EDA 监测** 按钮和实时监测面板（开发者工具）。
 2. 在 DSH 里调用 `eda_gateway_status` 确认状态（`phase: ready` 且 `eda.connected: true` 即为就绪）。
 3. 之后正常让 DSH 用 `easyeda-gateway-dsh` 技能即可，例如「用 easyeda-gateway-dsh 技能看看当前工程」。
 
@@ -60,6 +66,7 @@
 - 在状态目录里按 `endpoint.json` → `portRange` 的顺序通过 `/v1/health` 发现已运行的 `easyeda-gateway`；
 - 若没有且在 `autoStart: true` 下，把内置的 `bridge.mjs` 拷贝到状态目录，用 DSH 的运行时以分离进程启动，等待 `/v1/health` 就绪；
 - 读取 `tokens.json` 的 agent token，向 `http://127.0.0.1:<port>/mcp` 注册 `streamable-http` MCP 服务器。
+- 若宿主提供 `webServer`，注册同源、需认证的开发者工具数据路由（见下文）。
 
 ## 更新
 
@@ -139,6 +146,19 @@ DSH 合并技能时按名字覆盖：作用域层（例如 Skills Manager 从 Cl
 
 其它错误码：`EDA_GATEWAY_CONFIG`（配置无效）、`EDA_GATEWAY_UNAVAILABLE`（端口段无网关且自启失败）、`EDA_GATEWAY_NO_TOKEN` / `EDA_GATEWAY_UNAUTHORIZED`（状态目录的 token 缺失/无效）、`EDA_GATEWAY_MCP_REGISTER_FAILED`（DSH 侧注册失败，例如 MCP 服务器重名）。
 
+## 开发者工具（DSH 内实时监测）
+
+插件启用后，对话页右上角有一个带连接状态圆点的 **EDA 监测** 按钮，点击打开悬浮面板：
+
+- **概览**：网关地址/版本/模式/PID、当前连接阶段、轮询延迟、EDA 窗口（工程名、页面、EDA 版本、可调度/执行中/离线）、进行中任务数、网关运行时间、MCP 与技能注册状态、内置上游版本、最近错误和排查提示。窗口数量与列表只统计可接收任务的 EDA 窗口（上游 `windows[].consumer === true`），扩展自身的状态面板等运维连接（`consumer: false`）不会显示成额外的「未打开工程」窗口；
+- **活动**：上游 `/v1/activity` 返回的任务记录（工具名、标题、状态、耗时、发起窗口、错误信息）；
+- **日志**：上游 `/v1/logs` 的 bridge 运行日志，按级别着色；
+- **刷新 / 重试连接**：面板打开时每 2 秒自动轮询，关闭时每 15 秒轻量刷新按钮状态；「重试连接」会重新探测网关并重注册 MCP。
+
+数据由宿主侧同源路由 `/api/eda-gateway/devtools/snapshot`（GET）与 `/retry`（POST）提供，带 `auth: 'required'`，由 `src/devtools.js` 处理。浏览器只拿到整理后的快照，**任何 token 都不会离开宿主**；响应为 `no-store`。上游把 agent 令牌（`/v1/status`、MCP）与已配对面板的 panel 令牌（`/v1/activity`、`/v1/logs`）分开校验，所以宿主读取 `tokens.json` 里的一个 panel 令牌仅用于这两个运维接口；令牌不会出现在诊断报告或路由响应中。`tokens.json` 里没有有效 panel 令牌时，只有「活动 / 日志」两个数据源提示不可用，概览仍正常显示。活动或日志读取失败只标记对应数据源不可用，不影响其它面板数据。若 DSH 版本不提供 `webServer` 服务，插件仍可正常连接网关，只是面板会提示数据路由不可用。
+
+多窗口提示：同一网关连接多个 EDA 窗口时，MCP 工具可加 `window` 参数（窗口的 clientId、工程名或工程 UUID）；只有一个窗口时可不传。DSH 的技能与工具参数说明由内置上游 `AGENT-SKILL.md` 自动生成。
+
 ## 开发与测试
 
 无需安装依赖、无需构建（纯 Node ESM，要求 Node ≥ 20）：
@@ -147,15 +167,17 @@ DSH 合并技能时按名字覆盖：作用域层（例如 Skills Manager 从 Cl
 node --test test/*.test.mjs
 ```
 
-测试覆盖配置校验、技能生成、网关探测与 MCP 注册、诊断工具、上游清单与同步脚本，以及一项真实集成测试：在临时状态目录 + 临时端口上启动打包的 `bridge.mjs`，确认 token 与 `/v1/status` 可用。共 32 项。
+测试覆盖配置校验、技能生成、网关探测与 MCP 注册、诊断工具（含多窗口与旧版 `consumer` 兼容、非 consumer 运维连接不误计为 EDA 窗口）、开发者工具数据路由（不含 token 的快照、运维接口使用 panel 令牌、缺少令牌时的降级、活动/日志失败降级、重试、404/405）、panel 令牌读取、上游清单与同步脚本，以及一项真实集成测试：在临时状态目录 + 临时端口上启动打包的 `bridge.mjs`，确认 token 与 `/v1/status` 可用。共 40 项。
 
 仓库结构：
 
 ```
 index.js             DSH 插件入口（apply / inject）
+client.js            DSH 客户端扩展（右上角监测按钮与悬浮面板）
 src/config.js        配置归一化
 src/gateway.js       网关发现、探测、自启、状态查询
-src/plugin.js        插件生命周期、MCP/skill/tool 注册、诊断报告
+src/plugin.js        插件生命周期、MCP/skill/tool 注册、诊断报告、遥测聚合
+src/devtools.js      开发者工具同源 HTTP 路由（快照 / 重试）
 src/skill.js         AGENT-SKILL.md → DSH 技能注册
 src/status-tool.js   eda_gateway_status 工具定义
 src/upstream.js      upstream.json 读取（诊断显示内置上游版本）
@@ -170,4 +192,4 @@ docs/                插件详情文档与 README 截图（docs/images/）
 
 ## 许可证
 
-Apache-2.0。`assets/bridge.mjs` 与 `assets/AGENT-SKILL.md` 来自 [easyeda/eext-run-api-gateway](https://github.com/easyeda/eext-run-api-gateway)（Apache-2.0；当前为 2.0.4，commit `471e4128`，完整记录见 [upstream.json](upstream.json)），详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。
+Apache-2.0。`assets/bridge.mjs` 与 `assets/AGENT-SKILL.md` 来自 [easyeda/eext-run-api-gateway](https://github.com/easyeda/eext-run-api-gateway)（Apache-2.0；当前为 2.1.0，commit `05b37ad1`，完整记录见 [upstream.json](upstream.json)），详见 [NOTICE](NOTICE) 与 [LICENSE](LICENSE)。

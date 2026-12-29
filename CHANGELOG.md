@@ -6,6 +6,56 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added
+
+- Bundle upstream `eext-run-api-gateway` **v2.1.0** (`05b37ad1`). It adds
+  multi-window support: MCP tools accept an optional `window` target (client
+  id, project name or project UUID), `EASYEDA_GATEWAY_WINDOW` / `--window`
+  set a default, ambiguous calls fail with `WINDOW_REQUIRED` and the window
+  list, tasks are queued across windows instead of being rejected while one
+  EDA window is busy, and `/v1/status` now reports `client`, `clients`,
+  `windows` and `tasks` (the old `consumer` field is gone upstream).
+- In-DSH **EDA Gateway 开发者工具**: a header status button and a live
+  monitoring panel registered through DSH client slots. The panel shows
+  connection phase, polling latency, online windows, task counts, gateway
+  uptime, MCP/skill/upstream state, recent activity and bridge logs, with
+  manual refresh and a retry button.
+- A host-side, auth-protected route
+  `/api/eda-gateway/devtools/{snapshot,retry}` backing the panel. It calls
+  `/v1/status`, `/v1/activity` and `/v1/logs` on the gateway without ever
+  sending credentials to the browser. Activity and logs are operator
+  endpoints: the gateway accepts only a paired **panel token** for them, so
+  the host reads one from `tokens.json` for those two calls while the agent
+  token stays reserved for `/v1/status` and MCP. Neither token is reported or
+  returned by the route. A missing panel token degrades only activity/logs
+  with an explicit source error.
+- A sanitized screenshot of the EDA monitoring panel in the README showcase as
+  a project preview image, alongside the schematic and PCB examples.
+
+### Fixed
+
+- Read the bridge v2.1.0 status shape (`client` / `clients` / `windows`) and
+  keep a fallback for 2.0.x `consumer`, so connection diagnostics and the
+  developer tools still work against older gateways.
+- Only count schedulable EDA windows (`windows[].consumer === true`) in the
+  connection report, diagnostic hints, developer-tools snapshot and monitoring
+  panel. Upstream 2.1.0 also lists operator transports such as the extension's
+  own status panel with `consumer: false`; those are no longer shown as an
+  extra "未打开工程" EDA window or counted in the online total.
+- `eda_gateway_status` explains the multi-window hint when more than one EDA
+  window is online.
+
+### Tests
+
+- 40 tests: add multi-window report, legacy `consumer` compatibility, the
+  developer-tools route (token-free snapshot, operator endpoints use the
+  panel token, missing-token degradation, log/activity failures, retry,
+  404/405), non-consumer operator transport filtering, `readPanelToken`
+  parsing, and update the bundled bridge integration test for the new status
+  shape.
+
 ## [0.2.4] - 2026-12-27
 
 ### Fixed

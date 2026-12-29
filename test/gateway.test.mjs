@@ -10,6 +10,7 @@ import {
   ensureGateway,
   fetchStatus,
   probePort,
+  readPanelToken,
   waitForGateway,
 } from '../src/gateway.js'
 
@@ -45,6 +46,27 @@ test('probePort accepts a real easyeda-gateway health response', async () => {
     assert.equal(found.paired, true)
   } finally {
     await closeServer(server)
+  }
+})
+
+test('readPanelToken picks the first valid panel token and ignores the agent token', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-eda-gateway-panel-'))
+  try {
+    fs.writeFileSync(
+      path.join(home, 'tokens.json'),
+      JSON.stringify({ panel: ['short', 'c'.repeat(64), 'd'.repeat(64)], agent: 'a'.repeat(64) }),
+    )
+    assert.equal(readPanelToken(home), 'c'.repeat(64))
+    fs.writeFileSync(path.join(home, 'tokens.json'), JSON.stringify({ panel: [], agent: 'a'.repeat(64) }))
+    assert.equal(readPanelToken(home), null)
+    fs.writeFileSync(path.join(home, 'tokens.json'), JSON.stringify({ panel: ['not-hex-token-value'], agent: 'a'.repeat(64) }))
+    assert.equal(readPanelToken(home), null)
+    fs.writeFileSync(path.join(home, 'tokens.json'), JSON.stringify({ agent: 'a'.repeat(64) }))
+    assert.equal(readPanelToken(home), null)
+    fs.rmSync(path.join(home, 'tokens.json'))
+    assert.equal(readPanelToken(home), null)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
   }
 })
 

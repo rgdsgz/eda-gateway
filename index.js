@@ -5,12 +5,13 @@
  *  - an MCP server entry (streamable-http) pointing at the local
  *    easyeda-gateway bridge, exposing the 13 mcp__<serverName>__eda_* tools;
  *  - the bundled "easyeda-gateway-dsh" skill (DSH-only, never ~/.claude/skills);
- *  - the "eda_gateway_status" diagnostic tool.
+ *  - the "eda_gateway_status" diagnostic tool;
+ *  - a protected same-origin HTTP route backing the in-DSH developer tools.
  */
 import { createGatewayPlugin } from './src/plugin.js'
 
 export const name = 'eda-gateway'
-export const inject = ['mcpManager', 'skills', 'tools']
+export const inject = ['mcpManager', 'skills', 'tools', 'webServer']
 
 export function apply(ctx, config = {}) {
   const plugin = createGatewayPlugin(ctx, config)

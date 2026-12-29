@@ -48,7 +48,11 @@ test('bundled bridge starts on a dedicated state dir and port', { timeout: 60000
     assert.equal(status.ok, true)
     assert.equal(status.data.service, 'easyeda-gateway')
     assert.equal(status.data.port, port)
-    assert.equal(status.data.consumer, null)
+    assert.equal(status.data.client, null)
+    assert.deepEqual(status.data.windows, [])
+    // `version` is the gateway HTTP API version, independent from the upstream release version.
+    assert.equal(status.data.version, '1.0.0')
+    assert.equal(Array.isArray(status.data.windows), true)
 
     const bad = await fetchStatus({ port, token: '0'.repeat(64), timeoutMs: 2000 })
     assert.equal(bad.ok, false)

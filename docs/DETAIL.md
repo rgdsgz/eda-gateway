@@ -9,16 +9,22 @@ Connect a local **Run API Gateway** to DeepSeek Harness without hand-writing MCP
 3. **Registers MCP**: reads the agent token from `tokens.json` and registers a `streamable-http` MCP server named `easyeda-gateway` at `http://127.0.0.1:<port>/mcp`.
 4. **Registers a skill**: exposes the packaged `AGENT-SKILL.md` as the DSH runtime skill `easyeda-gateway-dsh`. It stays inside DSH — `~/.claude/skills` and Claude's config are untouched.
 5. **Diagnoses**: `eda_gateway_status` reports phase, gateway mode/PID, EDA connection, MCP state and hints; `{ "retry": true }` probes and registers again.
+6. **Developer tools**: registers an **EDA 监测** button in the conversation header that opens a live panel with gateway, EDA windows, activity and bridge logs. Data comes from a host-side, auth-protected same-origin route; no token reaches the browser. Upstream accepts only a paired panel token for `/v1/activity` and `/v1/logs`, so the host reads one from `tokens.json` for those operator calls only; the agent token stays reserved for `/v1/status` and MCP, and neither token appears in the diagnostic report, snapshot or logs. Only schedulable EDA windows (`consumer === true`) are listed and counted; operator transports such as the extension's status panel (`consumer: false`) are excluded.
 
 ## After installation
 
 - 13 MCP tools: `mcp__easyeda-gateway__eda_context`, `eda_api`, `eda_project`, `eda_library`, `eda_call`, `eda_script`, `eda_pcb`, `eda_schematic`, `eda_check`, `eda_export`, `eda_task`, `eda_view`, `eda_order` (prefixed with `mcp__<serverName>__`).
 - Skill `easyeda-gateway-dsh` (DSH lets a nearer skill scope shadow a global skill of the same name; the DSH-specific name avoids being hidden by a Claude Code / Skills Manager `easyeda-gateway` entry).
 - Tool `eda_gateway_status`.
+- The conversation-header **EDA 监测** button and live panel (overview / activity / logs, 2 s polling, refresh and retry).
+
+## Multiple windows (bundled upstream 2.1.0)
+
+When several EDA windows are open, `/v1/status` lists them all. MCP tools accept an optional `window` target (client id, project name or project UUID); with a single window it can be omitted. While one window is running a task, new tasks queue instead of failing the whole gateway.
 
 ## Updating
 
-Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-eda-gateway → Versions** section then offers newer releases to install; DSH's plugin manager performs the update. Copies installed from a local path, Git or a tarball do not get that section, and the plugin never checks for updates by itself.
+Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-eda-gateway → Versions** section then offers newer releases to install; DSH's plugin manager performs the update. Copies installed from a local path, Git or a tarball do not get that section, and the plugin never checks for updates by itself. Since 0.3.0 the bundled upstream is `eext-run-api-gateway` 2.1.0.
 
 ## Before you start
 

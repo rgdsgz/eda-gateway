@@ -45,8 +45,10 @@ npm test
    git add -A
    git commit -m "release: v0.2.0"
    git tag v0.2.0
-   git push origin main --follow-tags
+   git push origin main
+   git push origin v0.2.0
    ```
+   这里使用 lightweight tag；`git push --follow-tags` 不会推送它，所以 tag 需要单独推送。
 5. 发布（`prepublishOnly` 会再跑一遍 `npm test`）：
    ```powershell
    npm publish

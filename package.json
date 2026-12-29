@@ -1,6 +1,6 @@
 {
   "name": "dsh-eda-gateway",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Use JLCEDA / EasyEDA Pro from DeepSeek Harness through the local Run API Gateway: automatic MCP setup, bundled gateway bridge and connection diagnostics.",
   "type": "module",
   "license": "Apache-2.0",
@@ -33,6 +33,7 @@
   },
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
@@ -40,6 +41,7 @@
   "files": [
     "assets",
     "CHANGELOG.md",
+    "client.js",
     "cordis.patch.yml",
     "docs",
     "icon.svg",
@@ -60,6 +62,13 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   }
 }

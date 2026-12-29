@@ -142,6 +142,19 @@ export function readTokens(gatewayHome) {
   return typeof agent === 'string' && /^[a-fA-F0-9]{16,}$/.test(agent) ? agent : null
 }
 
+/**
+ * The gateway keeps the agent token (MCP + /v1/status) and the panel tokens
+ * (paired EDA windows + operator endpoints such as /v1/activity and /v1/logs)
+ * separate. Read a panel token for the local operator snapshot only; it must
+ * stay inside the host process and is never reported or forwarded to clients.
+ */
+export function readPanelToken(gatewayHome) {
+  const tokens = readJsonFile(path.join(gatewayHome, 'tokens.json'))
+  const panel = Array.isArray(tokens?.panel) ? tokens.panel : []
+  const token = panel.find((entry) => typeof entry === 'string' && /^[a-fA-F0-9]{16,}$/.test(entry))
+  return token ?? null
+}
+
 export function readEndpoint(gatewayHome) {
   return readJsonFile(path.join(gatewayHome, 'endpoint.json'))
 }

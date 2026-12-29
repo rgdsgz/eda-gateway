@@ -6,9 +6,10 @@ import { createGatewayPlugin } from '../src/plugin.js'
 import { GatewayUnavailableError } from '../src/gateway.js'
 
 const TOKEN = 'a'.repeat(64)
+const PANEL_TOKEN = 'b'.repeat(64)
 
 function makeCtx(options = {}) {
-  const calls = { mcp: [], skills: [], tools: [], disposedResources: 0 }
+  const calls = { mcp: [], skills: [], tools: [], webServer: [], disposedResources: 0 }
   const ctx = {
     tools: {
       register(tool) {
@@ -38,6 +39,14 @@ function makeCtx(options = {}) {
         return calls.mcp.map(({ name }) => ({ name, configured: true, status: { state: 'connected' } }))
       },
     },
+    webServer: {
+      register(entry) {
+        calls.webServer.push(entry)
+        return () => {
+          calls.disposedResources += 1
+        }
+      },
+    },
     effect(callback) {
       callback()
     },
@@ -47,12 +56,60 @@ function makeCtx(options = {}) {
 
 function makeDeps(overrides = {}) {
   const gatewayInfo = { host: '127.0.0.1', port: 49800, version: '1.0.0', protocol: 1, uptime: 5, paired: true, autoPair: true, pairingCode: null, source: 'endpoint' }
+  const statusData = {
+    client: {
+      clientId: 'win-demo-1',
+      online: true,
+      lastSeen: 1767000000000,
+      eda: { version: '4.1.140' },
+      project: { uuid: 'p-1', name: 'demo' },
+      document: { name: '原理图' },
+      page: { name: '主图页' },
+    },
+    clients: [{ clientId: 'win-demo-1', online: true, project: 'demo', page: '主图页' }],
+    windows: [
+      {
+        clientId: 'win-demo-1',
+        online: true,
+        consumer: true,
+        busy: false,
+        runtime: 'desktop',
+        edaVersion: '4.1.140',
+        project: { uuid: 'p-1', name: 'demo' },
+        document: { name: '原理图' },
+        page: { name: '主图页' },
+        lastSeen: 1767000000000,
+      },
+    ],
+    tasks: { queued: 0, dispatched: 0, claimed: 0, running: 0, total: 0 },
+  }
   return {
     logger: { info() {}, warn() {} },
     ensureGateway: async () => ({ gateway: gatewayInfo, mode: 'attached' }),
     readTokens: () => TOKEN,
-    fetchStatus: async () => ({ ok: true, data: { consumer: { online: true, project: 'demo' }, tasks: {} } }),
+    readPanelToken: () => PANEL_TOKEN,
+    fetchStatus: async () => ({ ok: true, data: statusData }),
     probePort: async () => gatewayInfo,
+    fetchJson: async (url) => {
+      if (url.includes('/v1/activity')) {
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            ok: true,
+            data: {
+              activity: [
+                { id: 't-1', name: 'eda_context', title: 'Eda Context', client: 'win-demo-1', state: 'done', createdAt: 1767000000000, finishedAt: 1767000000100, durationMs: 100, error: null },
+              ],
+            },
+          },
+        }
+      }
+      if (url.includes('/v1/logs')) {
+        return { ok: true, status: 200, body: { ok: true, data: { file: 'bridge.log', lines: ['2026-12-29T05:00:00.000Z [info] bridge started'] } } }
+      }
+      return { ok: false, status: 404, error: 'unexpected URL' }
+    },
     ...overrides,
   }
 }
@@ -89,14 +146,17 @@ test('install + start registers the MCP server, the skill and the diagnostic too
   assert.equal(report.mcpEntry.toolCallTimeoutMs, 630000)
   assert.ok(report.tools.includes('mcp__eda-test__eda_export'))
   assert.equal(report.tools.length, 13)
-  assert.equal(report.upstream.version, '2.0.4')
+  assert.equal(report.upstream.version, '2.1.0')
   assert.match(report.upstream.commit, /^[0-9a-f]{40}$/)
 
   const value = await calls.tools[0].execute({ retry: false })
   assert.equal(value.ok, true)
   assert.match(value.text, /EDA Gateway 诊断/)
-  assert.match(value.text, /内置上游: eext-run-api-gateway v2\.0\.4/)
+  assert.match(value.text, /内置上游: eext-run-api-gateway v2\.1\.0/)
   assert.match(value.text, /MCP 工具超时: 630000 ms/)
+  assert.equal(report.eda.connected, true)
+  assert.equal(report.eda.windows.length, 1)
+  assert.equal(report.eda.onlineClients, 1)
   const rendered = calls.tools[0].output.render({}, value)
   assert.equal(rendered[0].type, 'text')
   assert.equal(rendered[0].text, value.text)
@@ -165,12 +225,308 @@ test('invalid plugin config still registers the diagnostic tool and reports the 
 
 test('ready with a disconnected EDA extension reports the gateway as ready and explains what to do', async () => {
   const { ctx } = makeCtx()
-  const plugin = createGatewayPlugin(ctx, CONFIG, makeDeps({ fetchStatus: async () => ({ ok: true, data: { consumer: null } }) }))
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({ fetchStatus: async () => ({ ok: true, data: { client: null, clients: [], windows: [], tasks: {} } }) }),
+  )
   plugin.install()
   const report = await plugin.start()
   assert.equal(report.ok, true)
   assert.equal(report.eda.connected, false)
   assert.ok(report.hints.some((hint) => hint.includes('开启桥接')))
+})
+
+test('bridge 2.0.x status shape with only consumer is still understood', async () => {
+  const { ctx } = makeCtx()
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      fetchStatus: async () => ({
+        ok: true,
+        data: { consumer: { clientId: 'legacy-1', online: true, project: { name: 'legacy' } }, tasks: { running: 0, total: 0 } },
+      }),
+    }),
+  )
+  plugin.install()
+  const report = await plugin.start()
+  assert.equal(report.ok, true)
+  assert.equal(report.eda.connected, true)
+  assert.equal(report.eda.client.clientId, 'legacy-1')
+  assert.equal(report.eda.consumer.clientId, 'legacy-1')
+  assert.deepEqual(report.eda.windows, [])
+})
+
+test('multiple online windows are reported and hinted', async () => {
+  const { ctx, calls } = makeCtx()
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      fetchStatus: async () => ({
+        ok: true,
+        data: {
+          client: null,
+          clients: [
+            { clientId: 'win-a', online: true, project: 'STM32-最小系统', page: '原理图' },
+            { clientId: 'win-b', online: true, project: '遥控板', page: 'PCB' },
+          ],
+          windows: [
+            { clientId: 'win-a', online: true, consumer: true, busy: false, edaVersion: '4.1.140', project: { uuid: 'a', name: 'STM32-最小系统' }, page: { name: '原理图' } },
+            { clientId: 'win-b', online: true, consumer: true, busy: true, edaVersion: '4.1.140', project: { uuid: 'b', name: '遥控板' }, page: { name: 'PCB' } },
+          ],
+          tasks: { queued: 1, dispatched: 0, claimed: 0, running: 1, total: 2 },
+        },
+      }),
+    }),
+  )
+  plugin.install()
+  const report = await plugin.start()
+  assert.equal(report.eda.connected, true)
+  assert.equal(report.eda.onlineClients, 2)
+  assert.equal(report.eda.windows.length, 2)
+  assert.match(report.text, /在线窗口 2/)
+  assert.match(report.text, /STM32-最小系统、遥控板/)
+  assert.ok(report.hints.some((hint) => hint.includes('window 参数')))
+  const rendered = await calls.tools[0].execute({ retry: false })
+  assert.equal(rendered.eda.windows.length, 2)
+})
+
+test('non-consumer operator transports are not counted as EDA windows', async () => {
+  const { ctx, calls } = makeCtx()
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      fetchStatus: async () => ({
+        ok: true,
+        data: {
+          client: { clientId: 'runtime-a', online: true, eda: { version: '4.1.148' }, project: { name: 'STM32' }, page: { name: 'P1' } },
+          clients: [
+            { clientId: 'runtime-a', online: true, eda: { version: '4.1.148' }, project: '/STM32', page: 'P1' },
+            { clientId: 'runtime-b', online: true, eda: { version: '4.1.148' }, project: '/STM32', page: 'P1' },
+            { clientId: 'panel-op-1', online: true, eda: null, project: null, page: null },
+          ],
+          windows: [
+            { clientId: 'runtime-a', online: true, consumer: true, busy: false, runtime: 'desktop', edaVersion: '4.1.148', project: { name: 'STM32' }, page: { name: 'P1' } },
+            { clientId: 'runtime-b', online: true, consumer: true, busy: false, runtime: 'desktop', edaVersion: '4.1.148', project: { name: 'STM32' }, page: { name: 'P1' } },
+            { clientId: 'panel-op-1', online: true, consumer: false, busy: false, runtime: null, edaVersion: null, project: null, document: null, page: null },
+          ],
+          tasks: { queued: 0, dispatched: 0, claimed: 0, running: 0, total: 0 },
+        },
+      }),
+    }),
+  )
+  plugin.install()
+  const report = await plugin.start()
+  assert.equal(report.eda.connected, true)
+  assert.equal(report.eda.onlineClients, 2)
+  assert.deepEqual(report.eda.windows.map((w) => w.clientId), ['runtime-a', 'runtime-b'])
+  assert.match(report.text, /在线窗口 2/)
+  assert.ok(report.hints.some((hint) => hint.includes('window 参数')))
+  const rendered = await calls.tools[0].execute({ retry: false })
+  assert.deepEqual(rendered.eda.windows.map((w) => w.clientId), ['runtime-a', 'runtime-b'])
+
+  const snapshot = await plugin.getTelemetry()
+  assert.deepEqual(snapshot.eda.windows.map((w) => w.clientId), ['runtime-a', 'runtime-b'])
+  assert.equal(snapshot.eda.onlineClients, 2)
+  assert.deepEqual(snapshot.status.windows.map((w) => w.clientId), ['runtime-a', 'runtime-b'])
+  assert.deepEqual(snapshot.status.clients.map((c) => c.clientId), ['runtime-a', 'runtime-b'])
+})
+
+test('a lone non-consumer operator transport does not look like a connected EDA window', async () => {
+  const { ctx } = makeCtx()
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      fetchStatus: async () => ({
+        ok: true,
+        data: {
+          client: null,
+          clients: [{ clientId: 'panel-op-1', online: true, eda: null, project: null, page: null }],
+          windows: [{ clientId: 'panel-op-1', online: true, consumer: false, busy: false, runtime: null, edaVersion: null, project: null, document: null, page: null }],
+          tasks: { queued: 0, dispatched: 0, claimed: 0, running: 0, total: 0 },
+        },
+      }),
+    }),
+  )
+  plugin.install()
+  const report = await plugin.start()
+  assert.equal(report.eda.connected, false)
+  assert.equal(report.eda.onlineClients, 0)
+  assert.deepEqual(report.eda.windows, [])
+  assert.doesNotMatch(report.text, /在线窗口/)
+})
+
+test('developer tools host route serves a token-free snapshot and retry', async () => {
+  const { ctx, calls } = makeCtx()
+  const urls = []
+  const authTokens = []
+  let ensured = 0
+  const deps = makeDeps({
+    ensureGateway: async () => {
+      ensured += 1
+      return { gateway: { host: '127.0.0.1', port: 49800, version: '2.1.0', protocol: 1, uptime: 5, paired: true }, mode: 'attached' }
+    },
+    fetchJson: async (url, options) => {
+      urls.push(url)
+      authTokens.push(options?.token)
+      if (url.includes('/v1/activity')) {
+        return {
+          ok: true,
+          status: 200,
+          body: {
+            ok: true,
+            data: {
+              activity: [
+                { id: 't-1', name: 'eda_pcb', title: 'PCB 操作', client: 'win-demo-1', state: 'running', createdAt: 1767000000000, finishedAt: null, durationMs: null, error: null },
+              ],
+            },
+          },
+        }
+      }
+      if (url.includes('/v1/logs')) {
+        return { ok: true, status: 200, body: { ok: true, data: { file: 'bridge.log', lines: ['2026-12-29T05:00:00.000Z [warn] slow task'] } } }
+      }
+      return { ok: false, status: 404, error: 'unexpected URL' }
+    },
+  })
+  const plugin = createGatewayPlugin(ctx, CONFIG, deps)
+  plugin.install()
+  assert.equal(calls.webServer.length, 1)
+  const route = calls.webServer[0]
+  assert.equal(route.kind, 'prefix')
+  assert.equal(route.auth, 'required')
+  assert.equal(route.path, '/api/eda-gateway/devtools')
+  await plugin.start()
+
+  async function call(url, method = 'GET') {
+    const res = {
+      statusCode: 0,
+      headers: {},
+      body: '',
+      headersSent: false,
+      writableEnded: false,
+      setHeader(name, value) {
+        this.headers[name.toLowerCase()] = value
+      },
+      end(chunk = '') {
+        this.body += chunk
+        this.writableEnded = true
+      },
+    }
+    await route.handler({ url, method }, res)
+    return { status: res.statusCode, headers: res.headers, body: res.body, json: res.body ? JSON.parse(res.body) : null }
+  }
+
+  const snapshotResponse = await call('/api/eda-gateway/devtools/snapshot?activity=10&logs=20')
+  assert.equal(snapshotResponse.status, 200)
+  assert.equal(snapshotResponse.headers['cache-control'], 'no-store')
+  const snap = snapshotResponse.json.snapshot
+  assert.equal(snapshotResponse.json.ok, true)
+  assert.equal(snap.ok, true)
+  assert.equal(snap.phase, 'ready')
+  assert.equal(snap.upstream.version, '2.1.0')
+  assert.equal(snap.eda.connected, true)
+  assert.equal(snap.eda.windows[0].project.name, 'demo')
+  assert.equal(snap.activity[0].name, 'eda_pcb')
+  assert.equal(snap.activity[0].state, 'running')
+  assert.deepEqual(snap.logs, ['2026-12-29T05:00:00.000Z [warn] slow task'])
+  assert.equal(snap.sources.activity.ok, true)
+  assert.equal(snap.sources.logs.ok, true)
+  assert.equal(typeof snap.latencyMs, 'number')
+  assert.equal('mcpEntry' in snap, false)
+  assert.equal(snapshotResponse.body.includes(TOKEN), false)
+  assert.equal(snapshotResponse.body.includes(PANEL_TOKEN), false)
+  assert.ok(urls.some((url) => url.endsWith('/v1/activity?limit=10')))
+  assert.ok(urls.some((url) => url.endsWith('/v1/logs?tail=20')))
+  // Operator endpoints accept the paired panel token only; the agent token is
+  // reserved for /v1/status and MCP.
+  assert.deepEqual(new Set(authTokens), new Set([PANEL_TOKEN]))
+
+  const retryResponse = await call('/api/eda-gateway/devtools/retry', 'POST')
+  assert.equal(retryResponse.status, 200)
+  assert.equal(ensured, 2)
+  assert.equal(retryResponse.json.snapshot.upstream.version, '2.1.0')
+
+  const notFound = await call('/api/eda-gateway/devtools/nope')
+  assert.equal(notFound.status, 404)
+  assert.equal(notFound.json.ok, false)
+  const wrongMethod = await call('/api/eda-gateway/devtools/snapshot', 'POST')
+  assert.equal(wrongMethod.status, 405)
+})
+
+test('developer tools snapshot reports activity/log errors without failing the route', async () => {
+  const { ctx, calls } = makeCtx()
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      fetchJson: async (url) => ({ ok: false, status: 500, error: url.includes('/v1/activity') ? 'boom-activity' : 'boom-logs' }),
+    }),
+  )
+  plugin.install()
+  await plugin.start()
+  const route = calls.webServer[0]
+  const res = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) {
+      this.headers[name] = value
+    },
+    end(chunk = '') {
+      this.body += chunk
+    },
+  }
+  await route.handler({ url: '/api/eda-gateway/devtools/snapshot', method: 'GET' }, res)
+  assert.equal(res.statusCode, 200)
+  const snapshot = JSON.parse(res.body).snapshot
+  assert.equal(snapshot.ok, true)
+  assert.deepEqual(snapshot.activity, [])
+  assert.equal(snapshot.sources.activity.ok, false)
+  assert.equal(snapshot.sources.activity.error, 'boom-activity')
+  assert.equal(snapshot.sources.logs.ok, false)
+})
+
+test('developer tools snapshot reports a missing panel token without calling operator endpoints', async () => {
+  const { ctx, calls, } = makeCtx()
+  let operatorCalls = 0
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      readPanelToken: () => null,
+      fetchJson: async () => {
+        operatorCalls += 1
+        return { ok: true, status: 200, body: { ok: true, data: {} } }
+      },
+    }),
+  )
+  plugin.install()
+  await plugin.start()
+  const route = calls.webServer[0]
+  const res = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(name, value) {
+      this.headers[name] = value
+    },
+    end(chunk = '') {
+      this.body += chunk
+    },
+  }
+  await route.handler({ url: '/api/eda-gateway/devtools/snapshot', method: 'GET' }, res)
+  assert.equal(res.statusCode, 200)
+  const snapshot = JSON.parse(res.body).snapshot
+  assert.equal(operatorCalls, 0)
+  assert.deepEqual(snapshot.activity, [])
+  assert.equal(snapshot.sources.activity.ok, false)
+  assert.match(snapshot.sources.activity.error, /panel/)
+  assert.equal(snapshot.sources.logs.ok, false)
 })
 
 test('retry disposes the old MCP registration and registers again', async () => {

@@ -52,7 +52,12 @@ export function buildHints(state, config) {
 
   if (state.phase === 'ready' && state.eda && !state.eda.connected) {
     hints.push(
-      '网关与 DSH MCP 已就绪，但 EDA 扩展尚未连接（/v1/status 的 consumer 为空或 online=false）。在嘉立创EDA专业版顶部菜单 Run API Gateway → 开启桥接...，并保持状态面板打开或最小化；然后重试 eda_* 工具即可。',
+      '网关与 DSH MCP 已就绪，但 EDA 扩展尚未连接（/v1/status 的 client 为空/离线，且 windows 为空）。在嘉立创EDA专业版顶部菜单 Run API Gateway → 开启桥接...，并保持状态面板打开或最小化；然后重试 eda_* 工具即可。',
+    )
+  }
+  if (state.eda?.connected && (state.eda.windows?.length ?? 0) > 1) {
+    hints.push(
+      `检测到 ${state.eda.windows.length} 个 EDA 窗口：调用工具时可用 window 参数按 clientId / 工程名 / 工程 UUID 指定目标；不指定时单窗口自动路由，多窗口会返回 WINDOW_REQUIRED 和窗口清单。`,
     )
   }
   if (state.phase === 'ready') {
