@@ -8,7 +8,7 @@
  * This file is plain Node.js ESM and is also imported directly by the tests.
  */
 
-export const BRIDGE_HOST_FIX_VERSION = '0.5.1'
+export const BRIDGE_HOST_FIX_VERSION = '0.5.5'
 export const NET_LABEL_REGISTRY_FILE = 'bridge-net-labels.json'
 
 const SAVE_FAILED = 'failed to write'

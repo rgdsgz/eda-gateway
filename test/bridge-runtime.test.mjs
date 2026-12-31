@@ -52,6 +52,25 @@ test('applyBridgePatch keeps upstream bridge pristine and produces an idempotent
   assert.equal(ensureBridgeScript(home), first)
 })
 
+test('deployed bridge keeps the package-level edaOrigin across config rewrites', () => {
+  const original = fs.readFileSync(BRIDGE_SCRIPT, 'utf8')
+  const upstreamSave = "\tsafe(() => atomicWrite(path.join(APP_DIR, 'config.json'), JSON.stringify(config, null, 2)));"
+  assert.equal(original.split(upstreamSave).length - 1, 1, 'upstream bridge should contain exactly one saveConfig atomicWrite line')
+
+  const patched = applyBridgePatch(original)
+  assert.ok(!patched.includes(upstreamSave), 'deployed copy must not rewrite config.json without the trusted origin')
+  assert.ok(patched.includes('const __edagwConfig = { ...config };'))
+  assert.ok(patched.includes("const __edagwOrigin = readJsonFile(PKG_CONFIG_FILE, {})?.edaOrigin;"))
+  assert.ok(patched.includes("if (typeof __edagwOrigin === 'string' && __edagwOrigin) __edagwConfig.edaOrigin = __edagwOrigin;"))
+  assert.ok(patched.includes("JSON.stringify(__edagwConfig, null, 2)"))
+
+  const withoutSave = original.replace(upstreamSave, '')
+  assert.throws(
+    () => applyBridgePatch(withoutSave),
+    /saveConfig\(\) atomicWrite\(config\.json\) line not found \(expected once, found 0\)/,
+  )
+})
+
 test('desktop export to an absolute workspace path is staged through a host-writable temp file and copied back', async (t) => {
   const stateDir = makeHome(t, 'dsh-edagw-state-')
   const outDir = path.join(makeHome(t, 'dsh-edagw-dest-'), 'nested', 'reports')

@@ -4,9 +4,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { createGatewayPlugin } from '../src/plugin.js'
 import { GatewayUnavailableError } from '../src/gateway.js'
+import { readUpstreamInfo } from '../src/upstream.js'
 
 const TOKEN = 'a'.repeat(64)
 const PANEL_TOKEN = 'b'.repeat(64)
+const UPSTREAM_VERSION = readUpstreamInfo().version
 
 function makeCtx(options = {}) {
   const calls = { mcp: [], skills: [], tools: [], webServer: [], disposedResources: 0 }
@@ -146,13 +148,13 @@ test('install + start registers the MCP server, the skill and the diagnostic too
   assert.equal(report.mcpEntry.toolCallTimeoutMs, 630000)
   assert.ok(report.tools.includes('mcp__eda-test__eda_export'))
   assert.equal(report.tools.length, 13)
-  assert.equal(report.upstream.version, '2.1.0')
+  assert.equal(report.upstream.version, UPSTREAM_VERSION)
   assert.match(report.upstream.commit, /^[0-9a-f]{40}$/)
 
   const value = await calls.tools[0].execute({ retry: false })
   assert.equal(value.ok, true)
   assert.match(value.text, /EDA Gateway 诊断/)
-  assert.match(value.text, /内置上游: eext-run-api-gateway v2\.1\.0/)
+  assert.ok(value.text.includes(`内置上游: eext-run-api-gateway v${UPSTREAM_VERSION}`))
   assert.match(value.text, /MCP 工具超时: 630000 ms/)
   assert.equal(report.eda.connected, true)
   assert.equal(report.eda.windows.length, 1)
@@ -368,7 +370,7 @@ test('developer tools host route serves a token-free snapshot and retry', async 
   const deps = makeDeps({
     ensureGateway: async () => {
       ensured += 1
-      return { gateway: { host: '127.0.0.1', port: 49800, version: '2.1.0', protocol: 1, uptime: 5, paired: true }, mode: 'attached' }
+      return { gateway: { host: '127.0.0.1', port: 49800, version: UPSTREAM_VERSION, protocol: 1, uptime: 5, paired: true }, mode: 'attached' }
     },
     fetchJson: async (url, options) => {
       urls.push(url)
@@ -428,7 +430,7 @@ test('developer tools host route serves a token-free snapshot and retry', async 
   assert.equal(snapshotResponse.json.ok, true)
   assert.equal(snap.ok, true)
   assert.equal(snap.phase, 'ready')
-  assert.equal(snap.upstream.version, '2.1.0')
+  assert.equal(snap.upstream.version, UPSTREAM_VERSION)
   assert.equal(snap.eda.connected, true)
   assert.equal(snap.eda.windows[0].project.name, 'demo')
   assert.equal(snap.activity[0].name, 'eda_pcb')
@@ -449,7 +451,7 @@ test('developer tools host route serves a token-free snapshot and retry', async 
   const retryResponse = await call('/api/eda-gateway/devtools/retry', 'POST')
   assert.equal(retryResponse.status, 200)
   assert.equal(ensured, 2)
-  assert.equal(retryResponse.json.snapshot.upstream.version, '2.1.0')
+  assert.equal(retryResponse.json.snapshot.upstream.version, UPSTREAM_VERSION)
 
   const notFound = await call('/api/eda-gateway/devtools/nope')
   assert.equal(notFound.status, 404)
