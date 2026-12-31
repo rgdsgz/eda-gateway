@@ -15,6 +15,7 @@ import {
   probePort,
   readProcessCommandLine,
   readPanelToken,
+  spawnBridge,
   stopGateway,
   waitForGateway,
 } from '../src/gateway.js'
@@ -476,4 +477,49 @@ test('stopGateway reports timeout and a port that keeps answering health checks'
     fs.rmSync(timeoutHome, { recursive: true, force: true })
     fs.rmSync(busyHome, { recursive: true, force: true })
   }
+})
+
+function captureSpawn() {
+  const calls = []
+  const spawnImpl = (command, args, options) => {
+    calls.push({ command, args, options })
+    return { pid: 4242, unref() {}, on() {} }
+  }
+  return { calls, spawnImpl }
+}
+
+test('spawnBridge suppresses the clipboard overwrite by default and honours explicit opt-out', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-edagw-spawn-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+
+  const first = captureSpawn()
+  const spawned = spawnBridge({
+    gatewayHome: home,
+    env: {
+      EASYEDA_GATEWAY_PORT: '1',
+      EASYEDA_GATEWAY_HOST: '0.0.0.0',
+      EASYEDA_GATEWAY_TOKEN: 'stale-token',
+      EASYEDA_GATEWAY_URL: 'http://127.0.0.1:1',
+      CUSTOM: 'keep',
+    },
+    spawnImpl: first.spawnImpl,
+  })
+  assert.equal(spawned.pid, 4242)
+  assert.equal(first.calls.length, 1)
+  const call = first.calls[0]
+  assert.equal(call.args[0], path.join(home, 'bridge.mjs'))
+  assert.equal(call.options.cwd, home)
+  assert.equal(call.options.detached, true)
+  assert.equal(call.options.env.EASYEDA_GATEWAY_NO_CLIPBOARD, '1')
+  assert.equal(call.options.env.EASYEDA_GATEWAY_HOME, home)
+  assert.equal(call.options.env.ELECTRON_RUN_AS_NODE, '1')
+  assert.equal(call.options.env.CUSTOM, 'keep')
+  for (const key of ['EASYEDA_GATEWAY_PORT', 'EASYEDA_GATEWAY_HOST', 'EASYEDA_GATEWAY_TOKEN', 'EASYEDA_GATEWAY_URL']) {
+    assert.equal(key in call.options.env, false, `${key} should not leak into the spawned bridge`)
+  }
+  assert.ok(fs.readFileSync(path.join(home, 'bridge.mjs'), 'utf8').includes('__edagwOrigin'))
+
+  const second = captureSpawn()
+  spawnBridge({ gatewayHome: home, env: { EASYEDA_GATEWAY_NO_CLIPBOARD: '0' }, spawnImpl: second.spawnImpl })
+  assert.equal(second.calls[0].options.env.EASYEDA_GATEWAY_NO_CLIPBOARD, '0')
 })

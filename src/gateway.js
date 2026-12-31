@@ -444,14 +444,23 @@ export function ensureBridgeScript(gatewayHome, scriptPath = BRIDGE_SCRIPT, runt
   return target
 }
 
-export function spawnBridge({ gatewayHome, scriptPath = BRIDGE_SCRIPT, env = process.env, nodePath = process.execPath } = {}) {
+export function spawnBridge({ gatewayHome, scriptPath = BRIDGE_SCRIPT, env = process.env, nodePath = process.execPath, spawnImpl = spawn } = {}) {
   fs.mkdirSync(gatewayHome, { recursive: true })
   // Run the bridge from the state directory, not from the plugin bundle:
   // bridge.mjs writes endpoint.json next to itself (its "package dir"), and
   // the installed bundle may be read-only. Copying it here keeps the bundle
   // clean and makes the running service self-contained.
   const bridgePath = ensureBridgeScript(gatewayHome, scriptPath)
-  const childEnv = { ...env, EASYEDA_GATEWAY_HOME: gatewayHome, ELECTRON_RUN_AS_NODE: '1' }
+  // The plugin starts the bridge in the background, where there is no service
+  // window visible to the user: overwriting the clipboard with the pairing code
+  // is surprising. The code stays available through /v1/health and the status
+  // tool. Respect an explicit EASYEDA_GATEWAY_NO_CLIPBOARD=0 from the caller.
+  const childEnv = {
+    ...env,
+    EASYEDA_GATEWAY_HOME: gatewayHome,
+    ELECTRON_RUN_AS_NODE: '1',
+    EASYEDA_GATEWAY_NO_CLIPBOARD: env.EASYEDA_GATEWAY_NO_CLIPBOARD ?? '1',
+  }
   // The bridge honours these env overrides; the plugin's own config (gatewayHome
   // + portRange) is the single source of truth, so do not let an unrelated
   // inherited value redirect the DSH gateway.
@@ -461,7 +470,7 @@ export function spawnBridge({ gatewayHome, scriptPath = BRIDGE_SCRIPT, env = pro
   delete childEnv.EASYEDA_GATEWAY_URL
   let child
   try {
-    child = spawn(nodePath, [bridgePath], {
+    child = spawnImpl(nodePath, [bridgePath], {
       cwd: gatewayHome,
       env: childEnv,
       detached: true,

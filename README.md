@@ -7,7 +7,7 @@
 - 以 npm 包 `dsh-eda-gateway` 安装；之后在 DSH 的插件页里就能更新。
 - 无需另装 Node：启动网关时使用 DSH 自带的 Node/Electron 运行时。
 - 不写 `~/.claude/skills`，不改 Claude 的 `.claude.json`；技能用 DSH 的 `ctx.skills.register()` 只注册在 DSH 内。
-- 内置的上游 `eext-run-api-gateway` 2.1.0 支持多 EDA 窗口：工具可传 `window` 选择目标工程/窗口，忙碌窗口不会再让整个网关拒绝任务。
+- 内置的上游 `eext-run-api-gateway` 2.1.1 支持多 EDA 窗口：工具可传 `window` 选择目标工程/窗口，忙碌窗口不会再让整个网关拒绝任务；还支持用配置里的 `edaOrigin` 指定自定义 / 私有化 EDA 站点并自动配对，未授权「外部交互」时状态显示更准确。插件后台自启网关时不再覆盖剪贴板，配对码仍可经状态工具查看。
 - 「EDA 监测」面板底部可以直接「启动网关」，或在**二次确认**后「终止网关」并释放端口；终止时自动注销 MCP，之后仍可一键重启，无需去任务管理器找进程。
 - 「EDA 监测」是悬浮窗：拖动标题栏即可移动，拖任意边缘或角落可缩放大小，双击标题栏恢复默认；位置与大小会自动记住，并始终限制在 DSH 窗口内（缩小窗口时自动收回，不会跑到窗口外）。
 - 由本插件管理的网关自带两项主机侧兼容修复：导出/渲染可以直接写入 `D:\...` 等工作区路径；语义新增的原理图网络标签会返回真实 ID，并可用 `move_components` 移动、用 `delete_primitives` 删除（详见下文）。
@@ -234,4 +234,4 @@ docs/                插件详情文档与 README 截图（docs/images/）
 
 GNU General Public License v3.0（`GPL-3.0-only`，全文见 [LICENSE](LICENSE)）。
 
-`assets/bridge.mjs` 与 `assets/AGENT-SKILL.md` 来自 [easyeda/eext-run-api-gateway](https://github.com/easyeda/eext-run-api-gateway)，保持 Apache-2.0 许可不变（当前为 2.1.0，commit `05b37ad1`，完整记录见 [upstream.json](upstream.json)）；Apache-2.0 与 GPLv3 兼容，其许可证副本见 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)。详见 [NOTICE](NOTICE)。
+`assets/bridge.mjs` 与 `assets/AGENT-SKILL.md` 来自 [easyeda/eext-run-api-gateway](https://github.com/easyeda/eext-run-api-gateway)，保持 Apache-2.0 许可不变（当前为 2.1.1，commit `3a42dc1f`，完整记录见 [upstream.json](upstream.json)）；Apache-2.0 与 GPLv3 兼容，其许可证副本见 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)。详见 [NOTICE](NOTICE)。

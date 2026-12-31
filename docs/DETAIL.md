@@ -18,9 +18,15 @@ Connect a local **Run API Gateway** to DeepSeek Harness without hand-writing MCP
 - Tool `eda_gateway_status`.
 - The conversation-header **EDA 监测** button and a draggable, resizable live floating window (overview / activity / logs, 2 s polling; refresh, retry, start gateway and confirmed stop gateway; remembers its rectangle and clamps itself when the DSH window shrinks).
 
-## Multiple windows (bundled upstream 2.1.0)
+## Multiple windows (bundled upstream 2.1.1)
 
 When several EDA windows are open, `/v1/status` lists them all. MCP tools accept an optional `window` target (client id, project name or project UUID); with a single window it can be omitted. While one window is running a task, new tasks queue instead of failing the whole gateway.
+
+## Trusted EDA origin (0.5.5)
+
+Bundled upstream 2.1.1 adds support for private or custom-domain EDA pages: put `"edaOrigin": "https://eda.example.com"` (with scheme) in `%LOCALAPPDATA%\easyeda-gateway\config.json` and pages from that origin are trusted like public cloud sites, so they can auto-pair without typing the pairing code. Upstream reads the value from the service package's own `config.json` and removes it from the merged runtime config at startup. Because this plugin deploys `bridge.mjs` directly inside the state directory, the 0.5.5 deployed copy keeps that field whenever it saves the config, so the custom origin survives restarts. With no value set, behaviour is unchanged.
+
+Gateways started in the background by the plugin now default to `EASYEDA_GATEWAY_NO_CLIPBOARD=1`, so the pairing code is no longer written to the system clipboard; it remains available through `eda_gateway_status` or the local `/v1/health` endpoint. Set `EASYEDA_GATEWAY_NO_CLIPBOARD=0` before starting the plugin process to restore the upstream default.
 
 ## Host-side compatibility fixes (0.5.1)
 
@@ -32,7 +38,7 @@ The bundled [`assets/bridge.mjs`](../assets/bridge.mjs) stays byte-for-byte upst
 
 ## Updating
 
-Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-eda-gateway → Versions** section then offers newer releases to install; DSH's plugin manager performs the update. Copies installed from a local path, Git or a tarball do not get that section, and the plugin never checks for updates by itself. The bundled upstream assets have been `eext-run-api-gateway` 2.1.0 since 0.3.0; since 0.5.1 the plugin-managed deployed copy also carries the host-side compatibility fixes above.
+Install the `dsh-eda-gateway` npm package. Its **Plugins → Installed → dsh-eda-gateway → Versions** section then offers newer releases to install; DSH's plugin manager performs the update. Copies installed from a local path, Git or a tarball do not get that section, and the plugin never checks for updates by itself. The bundled upstream assets have followed upstream since 0.3.0 (currently `eext-run-api-gateway` 2.1.1); since 0.5.1 the plugin-managed deployed copy also carries the host-side compatibility fixes above.
 
 ## Before you start
 

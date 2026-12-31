@@ -6,6 +6,68 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-31
+
+### Changed
+
+- **Synced upstream `eext-run-api-gateway` from v2.1.0 to v2.1.1**
+  (`05b37ad1` → `3a42dc1f`). `assets/bridge.mjs` is updated and
+  `assets/AGENT-SKILL.md` is unchanged. Upstream 2.1.1 adds a trusted
+  custom EDA origin (`edaOrigin` config, auto-pair for private deployments),
+  checks external-interaction permission with inline text after a failed
+  connection instead of requesting the enterprise home page (which could
+  trigger an SSO login), shows "not
+  allowed" instead of "not connected" when external interaction is off,
+  and merges PR #12 (status/settings panels no longer swallow **Esc**, so
+  Alt+N measure/routing can be cancelled with Esc and Esc on the title bar
+  no longer closes the panel by mistake). The browser-side parts of those
+  upstream changes live in the EDA extension and reach users through the
+  extension update; the plugin only bundles the bridge and agent skill.
+- Gateways started in the background by the plugin now set
+  `EASYEDA_GATEWAY_NO_CLIPBOARD=1`, so auto-start no longer overwrites the
+  user's clipboard with the pairing code. The code is still shown by
+  `eda_gateway_status`; set `EASYEDA_GATEWAY_NO_CLIPBOARD=0` in the plugin
+  process environment to restore upstream behaviour. `spawnBridge()` now
+  accepts an injectable `spawnImpl` for tests.
+
+### Fixed
+
+- **Custom `edaOrigin` is preserved across gateway restarts.** Upstream
+  2.1.1 reads `edaOrigin` from the service package's `config.json` and
+  strips it from the merged config before `saveConfig()` writes
+  `APP_DIR/config.json`. Because the plugin deploys `bridge.mjs` directly
+  in `gatewayHome` (`PKG_DIR === APP_DIR`), the first startup would erase
+  the value from the same file. The deployed copy produced by
+  `applyBridgePatch()` now re-applies the package-level `edaOrigin` on
+  every config save; the vendored `assets/bridge.mjs` stays upstream
+  pristine. The patch version marker is now 0.5.5 and patch application
+  fails loudly if the upstream `saveConfig()` anchor is missing or no
+  longer unique.
+
+### Verified
+
+- `npm test`: 73/73 passed, including a real bundled-bridge integration
+  start that verifies startup rewrites `config.json` with defaults while
+  keeping `edaOrigin`, the preserved trusted origin can auto-pair via
+  `/v1/health`, an untrusted origin still needs the pairing code, and
+  `spawnBridge()` sets `EASYEDA_GATEWAY_NO_CLIPBOARD=1` by default while
+  honouring an explicit `0`.
+- Live regression on Windows with DSH, EasyEDA Pro 4.1.148 and Run API
+  Gateway extension 2.1.1: the gateway started from this working tree
+  connected to the extension and all 13 MCP tools were exercised. A new
+  test project placed a resistor, added wires and runtime-patched net
+  labels, moved the part, saved the schematic, imported it into the PCB
+  (both pads carried the named nets), and passed PCB DRC with 0 errors.
+  BOM (CSV), pick-and-place (CSV), Protel netlist and a PCB PNG were
+  written to host paths and inspected; screenshot without a path opened
+  the EDA Save dialog and was cancelled. `eda_order order_pcb` returned
+  an order URL without opening it. Restarting the gateway with a custom
+  `edaOrigin` rewrote `config.json` but kept the field, `/v1/health`
+  reported `autoPair: true` for that origin and `false` for an untrusted
+  one, the extension reconnected, and a clipboard sentinel was unchanged
+  across both restart tests. A final clean start removed the test
+  `edaOrigin` and kept the clipboard sentinel and default config.
+
 ## [0.5.3] - 2026-12-30
 
 ### Changed
