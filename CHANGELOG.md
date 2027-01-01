@@ -4,7 +4,18 @@ All notable changes to `dsh-eda-gateway` are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.8] - 2027-01-01
+
+### Changed
+
+- **The EDA gateway now starts on demand by default.** `autoStart` defaults
+  to `false`: plugin startup still discovers and reuses an already running
+  `easyeda-gateway` (and lets the EDA monitoring panel manage it), but when
+  none is running it enters a waiting `idle` state instead of spawning the
+  bundled bridge. Starting is explicit via the panel's **启动网关** button;
+  set `autoStart: true` in the plugin config to restore automatic startup.
+  `eda_gateway_status` and the panel explain the waiting state, and retry
+  only re-discovers/reuses an existing gateway under the default policy.
 
 ## [0.5.5] - 2026-12-31
 

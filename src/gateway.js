@@ -511,17 +511,21 @@ export async function waitForGateway({ gatewayHome, portRange, timeoutMs = 15000
 
 /**
  * Full ensure flow: discover an existing gateway; if none and autoStart is
- * allowed, spawn the vendored bridge and wait for /v1/health.
+ * explicitly allowed, spawn the vendored bridge and wait for /v1/health.
+ * With the default (on-demand) policy a missing gateway rejects with
+ * `autoStartDisabled: true` so callers can show a waiting state instead of an
+ * error; an existing gateway is attached to regardless of autoStart.
  *
  * @returns {Promise<{gateway:object, mode:'attached'|'spawned', pid?:number}>}
  */
-export async function ensureGateway({ gatewayHome, portRange, autoStart = true, timeoutMs = 15000, probeTimeoutMs = 1500, signal, logger } = {}) {
+export async function ensureGateway({ gatewayHome, portRange, autoStart = false, timeoutMs = 15000, probeTimeoutMs = 1500, signal, logger } = {}) {
   const existing = await discoverGateway({ gatewayHome, portRange, timeoutMs: probeTimeoutMs, signal })
   if (existing) return { gateway: existing, mode: 'attached' }
 
   if (!autoStart) {
     throw new GatewayUnavailableError(
       `no easyeda-gateway responded on 127.0.0.1 ports ${portRange[0]}-${portRange[1]} and autoStart is disabled`,
+      { autoStartDisabled: true },
     )
   }
 

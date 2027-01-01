@@ -84,7 +84,9 @@ export function normalizeConfig(raw = {}, context = {}) {
     gatewayHome,
     serverName,
     portRange: normalizePortRange(raw.portRange),
-    autoStart: raw.autoStart !== false,
+    // On-demand by default: only spawn the bundled gateway when explicitly
+    // enabled. An already running gateway is still discovered and reused.
+    autoStart: raw.autoStart === true,
     probeTimeoutMs: positiveNumber(raw.probeTimeoutMs, DEFAULT_PROBE_TIMEOUT_MS, 60000),
     startupTimeoutMs: positiveNumber(raw.startupTimeoutMs, DEFAULT_STARTUP_TIMEOUT_MS, 120000),
     toolCallTimeoutMs: positiveNumber(raw.toolCallTimeoutMs, DEFAULT_TOOL_CALL_TIMEOUT_MS, MAX_TOOL_CALL_TIMEOUT_MS),

@@ -7,7 +7,7 @@
 export const STATUS_TOOL_NAME = 'eda_gateway_status'
 
 export const PHASE_LABELS = {
-  idle: '未开始',
+  idle: '等待启动（按需启动）',
   starting: '正在发现/启动本地网关…',
   connecting: '正在验证令牌并注册 MCP…',
   ready: '就绪',
@@ -34,7 +34,7 @@ export function buildHints(state, config) {
   }
   if (code === 'EDA_GATEWAY_UNAVAILABLE') {
     hints.push('确认已安装嘉立创EDA专业版和 Run API Gateway 扩展；在 EDA 顶部菜单 Run API Gateway → 开启桥接...，并保持状态面板打开或最小化。')
-    if (config && config.autoStart === false) hints.push('当前 autoStart=false：先把插件配置 autoStart 设为 true（或手动启动 bridge）再重试。')
+    if (config && config.autoStart === false) hints.push('当前 autoStart=false（按需启动）：在 EDA 监测点击「启动网关」显式启动，或把插件配置 autoStart 设为 true 恢复自动启动后再重试。')
   }
   if (code === 'EDA_GATEWAY_NO_TOKEN' || code === 'EDA_GATEWAY_UNAUTHORIZED') {
     hints.push('网关上没有可用的 agent 令牌（tokens.json）。重启 easyeda-gateway 进程（停止后重试，插件会再拉起自带的 bridge）或重新配对 EDA 扩展，然后 retry。')
@@ -94,8 +94,19 @@ export function buildHints(state, config) {
         : '网关已终止，端口已释放，MCP 已注销。需要继续使用时，在 EDA 监测点击「启动网关」，或调用 eda_gateway_status 并传 retry:true。',
     )
   }
-  if (state.phase === 'failed' || state.phase === 'idle' || state.phase === 'starting') {
-    hints.push('修正后调用 eda_gateway_status 并传 retry:true，重新执行发现 → 自启动 → 读令牌 → 注册 MCP。')
+  if (state.phase === 'idle') {
+    hints.push(
+      config?.autoStart === false
+        ? '当前按需启动（autoStart=false）：需要时在 DSH 的 EDA 监测点击「启动网关」；如果外部已经启动了网关，可在面板点击「重试连接」或调用 eda_gateway_status retry:true 来发现并复用，不会自动拉起新进程。'
+        : '尚未发现可用的本地网关：调用 eda_gateway_status 并传 retry:true 重新发现或启动网关，然后读令牌并注册 MCP。',
+    )
+  }
+  if (state.phase === 'failed' || state.phase === 'starting') {
+    hints.push(
+      config?.autoStart === true
+        ? '修正后调用 eda_gateway_status 并传 retry:true，重新执行发现 → 启动网关 → 读令牌 → 注册 MCP。'
+        : '修正后可点击「重试连接」重新发现/复用已运行的网关；需要新启动网关时点击「启动网关」（或把配置 autoStart 设为 true 后 retry）。',
+    )
   }
   return [...new Set(hints)]
 }
@@ -118,13 +129,13 @@ export function createStatusToolDefinition(controller) {
     name: STATUS_TOOL_NAME,
     description:
       '诊断嘉立创EDA（EasyEDA Pro）连接：检查本地 Run API Gateway 健康、令牌鉴权、EDA 扩展连接与 DSH MCP 注册状态，并给出下一步提示。' +
-      '传 retry=true 会重新发现/自启动网关并重新注册 MCP，然后返回最新状态。连接 EDA 出问题或 eda_* 工具报错时先调用它。',
+      '传 retry=true 会重新发现已运行的网关（autoStart=true 时也会启动网关）并重新注册 MCP，然后返回最新状态。默认按需启动（autoStart=false），需要新启动时请在「EDA 监测」面板点击「启动网关」。连接 EDA 出问题或 eda_* 工具报错时先调用它。',
     parameters: {
       type: 'object',
       properties: {
         retry: {
           type: 'boolean',
-          description: '重新执行发现 → 自启动 → 读令牌 → 注册 MCP 的流程，再返回状态。默认 false，只读地刷新网关/EDA 状态。',
+          description: '重新执行发现 →（仅 autoStart=true 或已有网关时）启动/复用 → 读令牌 → 注册 MCP 的流程，再返回状态。默认 false，只读地刷新网关/EDA 状态。',
         },
       },
       additionalProperties: false,

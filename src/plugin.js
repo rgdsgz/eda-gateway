@@ -283,12 +283,25 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
         `[eda-gateway] ready: gateway at 127.0.0.1:${state.gateway.port} (${state.mode}), MCP server "${config.serverName}" registered`,
       )
     } catch (error) {
-      state.phase = 'failed'
-      state.lastError = {
-        code: error?.code || 'EDA_GATEWAY_FAILED',
-        message: describeError(error),
+      if (
+        !manual &&
+        config.autoStart === false &&
+        error?.code === 'EDA_GATEWAY_UNAVAILABLE' &&
+        error?.autoStartDisabled === true
+      ) {
+        // Default on-demand policy: no gateway is running and nobody asked
+        // us to start one. This is a normal waiting state, not a failure.
+        state.phase = 'idle'
+        state.lastError = null
+        logger.info?.('[eda-gateway] no running gateway found; waiting for an explicit start from EDA 监测 (autoStart=false)')
+      } else {
+        state.phase = 'failed'
+        state.lastError = {
+          code: error?.code || 'EDA_GATEWAY_FAILED',
+          message: describeError(error),
+        }
+        logger.warn?.(`[eda-gateway] connection failed [${state.lastError.code}]: ${state.lastError.message}`)
       }
-      logger.warn?.(`[eda-gateway] connection failed [${state.lastError.code}]: ${state.lastError.message}`)
     }
     refreshMcp()
     state.hints = buildHints(state, config)
@@ -381,12 +394,14 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       summary = `失败（${lastError?.code || 'EDA_GATEWAY_FAILED'}）：${lastError?.message || 'unknown error'}`
     } else if (phase === 'stopped') {
       summary = '已终止：本地网关已停止，端口已释放。'
+    } else if (phase === 'idle' && config && config.autoStart === false) {
+      summary = '等待启动：未发现已运行的本地网关。插件按需启动（autoStart=false），需要时在「EDA 监测」点击「启动网关」，或先启动外部网关后点击「重试连接」。'
     } else {
       summary = `阶段 ${phase}：${PHASE_LABELS[phase] ?? phase}`
     }
 
     const lines = [`EDA Gateway 诊断 — ${PHASE_LABELS[phase] ?? phase}（${phase}）`]
-    lines.push(`- 状态: ${ok ? '就绪' : phase === 'failed' ? '失败' : phase}`)
+    lines.push(`- 状态: ${ok ? '就绪' : phase === 'failed' ? '失败' : phase === 'idle' ? '等待启动' : phase}`)
     if (gateway) {
       const where = state.mode === 'spawned' ? `由本插件启动 (pid ${state.pid ?? '?'})` : '复用已运行的网关'
       lines.push(
@@ -394,6 +409,8 @@ export function createGatewayPlugin(ctx, rawConfig = {}, options = {}) {
       )
     } else if (phase === 'stopped') {
       lines.push('- 网关: 已终止（本地网关进程已停止，端口已释放）')
+    } else if (phase === 'idle') {
+      lines.push('- 网关: 未启动（未发现可复用的本地网关，等待按需启动）')
     } else {
       lines.push('- 网关: 未找到（127.0.0.1 端口扫描无 easyeda-gateway 响应）')
     }

@@ -138,10 +138,20 @@ test('fetchStatus validates the Bearer token and reports 401 as unauthorized', a
   }
 })
 
-test('ensureGateway without autoStart fails with a descriptive error', async () => {
+test('ensureGateway in on-demand mode fails with a descriptive, identifiable error', async () => {
   await assert.rejects(
     () => ensureGateway({ gatewayHome: path.join(os.tmpdir(), 'no-such-eda-home-2'), portRange: [1, 2], autoStart: false, timeoutMs: 200 }),
-    (error) => error instanceof GatewayUnavailableError && /autoStart is disabled/.test(error.message),
+    (error) =>
+      error instanceof GatewayUnavailableError &&
+      /autoStart is disabled/.test(error.message) &&
+      error.autoStartDisabled === true,
+  )
+})
+
+test('ensureGateway is on-demand by default when autoStart is omitted', async () => {
+  await assert.rejects(
+    () => ensureGateway({ gatewayHome: path.join(os.tmpdir(), 'no-such-eda-home-3'), portRange: [1, 2], timeoutMs: 200 }),
+    (error) => error instanceof GatewayUnavailableError && error.autoStartDisabled === true,
   )
 })
 

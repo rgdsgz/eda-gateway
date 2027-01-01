@@ -557,16 +557,18 @@ test('retry disposes the old MCP registration and registers again', async () => 
   assert.equal(calls.disposedResources, 1)
 })
 
-test('startGateway explicitly starts even when autoStart is disabled', async () => {
+test('default on-demand config waits instead of spawning; startGateway explicitly starts', async () => {
   const { ctx, calls } = makeCtx()
   const attempts = []
   const plugin = createGatewayPlugin(
     ctx,
-    { ...CONFIG, autoStart: false },
+    CONFIG,
     makeDeps({
       ensureGateway: async (options) => {
         attempts.push(options.autoStart)
-        if (!options.autoStart) throw new Error('autoStart is disabled')
+        if (!options.autoStart) {
+          throw new GatewayUnavailableError('no easyeda-gateway responded and autoStart is disabled', { autoStartDisabled: true })
+        }
         return {
           gateway: { host: '127.0.0.1', port: 49800, version: '1.0.0', protocol: 1, uptime: 12, paired: true },
           mode: 'spawned',
@@ -578,6 +580,15 @@ test('startGateway explicitly starts even when autoStart is disabled', async () 
   plugin.install()
   const first = await plugin.start()
   assert.equal(first.ok, false)
+  assert.equal(first.phase, 'idle')
+  assert.equal(first.lastError, null)
+  assert.equal(first.gateway, null)
+  assert.equal(first.settings.autoStart, false)
+  assert.match(first.summary, /等待启动/)
+  assert.match(first.summary, /启动网关/)
+  assert.match(first.text, /网关: 未启动/)
+  assert.ok(first.hints.some((hint) => hint.includes('按需启动') && hint.includes('启动网关')))
+  assert.equal(calls.mcp.length, 0)
   assert.deepEqual(attempts, [false])
 
   const manual = await plugin.startGateway()
@@ -586,6 +597,109 @@ test('startGateway explicitly starts even when autoStart is disabled', async () 
   assert.equal(manual.mode, 'spawned')
   assert.equal(manual.pid, 43210)
   assert.deepEqual(attempts, [false, true])
+  assert.equal(calls.mcp.length, 1)
+})
+
+test('default on-demand config still reuses an already running external gateway', async () => {
+  const { ctx, calls } = makeCtx()
+  const attempts = []
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      ensureGateway: async (options) => {
+        attempts.push(options.autoStart)
+        return {
+          gateway: { host: '127.0.0.1', port: 49800, version: '1.0.0', protocol: 1, uptime: 30, paired: true },
+          mode: 'attached',
+        }
+      },
+    }),
+  )
+  plugin.install()
+  const report = await plugin.start()
+  assert.equal(report.ok, true)
+  assert.equal(report.phase, 'ready')
+  assert.equal(report.mode, 'attached')
+  assert.equal(report.settings.autoStart, false)
+  assert.deepEqual(attempts, [false])
+  assert.equal(calls.mcp.length, 1)
+})
+
+test('explicit autoStart true keeps automatic startup for profiles that opt in', async () => {
+  const { ctx, calls } = makeCtx()
+  const attempts = []
+  const plugin = createGatewayPlugin(
+    ctx,
+    { ...CONFIG, autoStart: true },
+    makeDeps({
+      ensureGateway: async (options) => {
+        attempts.push(options.autoStart)
+        return {
+          gateway: { host: '127.0.0.1', port: 49800, version: '1.0.0', protocol: 1, uptime: 4, paired: true },
+          mode: 'spawned',
+          pid: 43211,
+        }
+      },
+    }),
+  )
+  plugin.install()
+  const report = await plugin.start()
+  assert.equal(report.ok, true)
+  assert.equal(report.phase, 'ready')
+  assert.equal(report.mode, 'spawned')
+  assert.equal(report.settings.autoStart, true)
+  assert.deepEqual(attempts, [true])
+  assert.equal(calls.mcp.length, 1)
+})
+
+test('after stopping under default on-demand policy, retry waits instead of spawning again', async () => {
+  const { ctx, calls } = makeCtx()
+  const attempts = []
+  let running = false
+  const plugin = createGatewayPlugin(
+    ctx,
+    CONFIG,
+    makeDeps({
+      ensureGateway: async (options) => {
+        attempts.push(options.autoStart)
+        if (!running && !options.autoStart) {
+          throw new GatewayUnavailableError('no easyeda-gateway responded and autoStart is disabled', { autoStartDisabled: true })
+        }
+        running = true
+        return {
+          gateway: { host: '127.0.0.1', port: 49800, version: '1.0.0', protocol: 1, uptime: 12, paired: true },
+          mode: 'spawned',
+          pid: 43212,
+        }
+      },
+      stopGateway: async (args) => {
+        running = false
+        return { pid: args.pidHint, port: args.port, stopped: true, alreadyStopped: false, cleaned: ['endpoint.json'] }
+      },
+    }),
+  )
+  plugin.install()
+  const waiting = await plugin.getReport({ retry: true })
+  assert.equal(waiting.phase, 'idle')
+  assert.deepEqual(attempts, [false])
+
+  const started = await plugin.startGateway()
+  assert.equal(started.phase, 'ready')
+  assert.equal(calls.mcp.length, 1)
+  assert.deepEqual(attempts, [false, true])
+
+  const stopped = await plugin.stop()
+  assert.equal(stopped.phase, 'stopped')
+  assert.equal(calls.mcp.length, 1)
+
+  const retried = await plugin.getReport({ retry: true })
+  assert.equal(retried.ok, false)
+  assert.equal(retried.phase, 'idle')
+  assert.equal(retried.gateway, null)
+  assert.equal(retried.lastError, null)
+  assert.match(retried.summary, /等待启动/)
+  assert.deepEqual(attempts, [false, true, false])
   assert.equal(calls.mcp.length, 1)
 })
 

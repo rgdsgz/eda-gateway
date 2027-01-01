@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/rgdsgz/eda-gateway/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rgdsgz/eda-gateway/actions/workflows/ci.yml)
 
-在 **DeepSeek Harness (DSH)** 里通过本地 Run API Gateway 操作 **嘉立创EDA专业版**：自动连接（或按需启动）本地 `easyeda-gateway`，把 13 个 EDA 工具注册成 DSH MCP 工具，注册一份 DSH 专属的 `easyeda-gateway-dsh` 技能，并在 DSH 内提供开发者工具实时查看网关、EDA 窗口、任务活动和日志，还可以直接启动或终止本地网关。
+在 **DeepSeek Harness (DSH)** 里通过本地 Run API Gateway 操作 **嘉立创EDA专业版**：默认按需启动本地 `easyeda-gateway`（若发现已运行的网关则自动复用），把 13 个 EDA 工具注册成 DSH MCP 工具，注册一份 DSH 专属的 `easyeda-gateway-dsh` 技能，并在 DSH 内提供开发者工具实时查看网关、EDA 窗口、任务活动和日志，还可以直接启动或终止本地网关。
 
 - 以 npm 包 `dsh-eda-gateway` 安装；之后在 DSH 的插件页里就能更新。
 - 无需另装 Node：启动网关时使用 DSH 自带的 Node/Electron 运行时。
@@ -67,7 +67,8 @@
 插件在启动时会：
 
 - 在状态目录里按 `endpoint.json` → `portRange` 的顺序通过 `/v1/health` 发现已运行的 `easyeda-gateway`；
-- 若没有且在 `autoStart: true` 下，把内置的 `bridge.mjs` 拷贝到状态目录，用 DSH 的运行时以分离进程启动，等待 `/v1/health` 就绪；
+- 若已经存在可复用的网关，无论 `autoStart` 为何都直接接入（`mode: attached`），以便在「EDA 监测」面板中管理它；
+- 若没有已运行的网关，默认**按需启动**（`autoStart` 默认 `false`）：不会自动拉起进程，状态进入等待启动；需要时在「EDA 监测」点击「启动网关」，或把插件配置设为 `autoStart: true` 恢复启动 DSH 时自动拉起（`mode: spawned`，等待 `/v1/health` 就绪）；
 - 读取 `tokens.json` 的 agent token，向 `http://127.0.0.1:<port>/mcp` 注册 `streamable-http` MCP 服务器。
 - 若宿主提供 `webServer`，注册同源、需认证的开发者工具数据路由（见下文）。
 
@@ -130,9 +131,9 @@ npm test
 | `gatewayHome` | `%LOCALAPPDATA%\easyeda-gateway` | 网关状态目录（`endpoint.json` / `tokens.json` / `config.json`）。没填时也用环境变量 `EASYEDA_GATEWAY_HOME`。 |
 | `serverName` | `easyeda-gateway` | 注册给 DSH 的 MCP 服务器名。工具前缀随之变化：`mcp__<serverName>__<tool>`。 |
 | `portRange` | `[49800, 49809]` | 发现/启动网关时使用的本地端口段（最多跨 200 个端口）。 |
-| `autoStart` | `true` | 没发现已运行网关时，是否用内置 bridge 自动启动一个。设为 `false` 后仍可在「EDA 监测」面板点击「启动网关」显式启动。 |
+| `autoStart` | `false` | 没发现已运行网关时，是否在插件启动时自动拉起内置 bridge。默认按需启动（`false`）：进入等待启动状态，仍可在「EDA 监测」面板点击「启动网关」显式启动；设为 `true` 可恢复旧行为。已有网关始终会被发现并复用。 |
 | `probeTimeoutMs` | `1500` | 单次 `/v1/health` 探测超时。 |
-| `startupTimeoutMs` | `15000` | 自启网关后等待就绪的超时。 |
+| `startupTimeoutMs` | `15000` | 启动（按需手动或 `autoStart: true` 自动）网关后等待就绪的超时。 |
 | `toolCallTimeoutMs` | `630000` | DSH MCP 客户端等待一次工具调用的上限（毫秒，最大 `3600000`）。上游 `eda_pcb` 任务上限是 `600000`，默认值多留 30 秒余量。 |
 | `toolLoading` | `eager` | 传给 DSH MCP 客户端的工具加载方式，可选 `eager` / `on-demand`。 |
 
@@ -154,8 +155,8 @@ npm test
 
 默认情况下，本插件与上游 Run API Gateway 的默认状态目录相同（`%LOCALAPPDATA%\easyeda-gateway`），因此：
 
-- 如果 Claude Code 已经启动并配对了一个 `easyeda-gateway`，本插件会直接**接入**同一个网关（`mode: attached`），不会另起第二个；
-- 如果当前没有网关在运行，本插件才用内置 bridge 启动一个（`mode: spawned`）；
+- 如果 Claude Code 或其它客户端已经启动并配对了一个 `easyeda-gateway`，本插件会直接**接入**同一个网关（`mode: attached`），不会另起第二个；
+- 如果当前没有网关在运行，默认不会自动启动：需要时在「EDA 监测」面板点击「启动网关」显式启动（`mode: spawned`）；配置 `autoStart: true` 时才会在 DSH 插件启动时自动拉起；
 - 本插件的技能只注册在 DSH 内部，不写 `~/.claude/skills`，也不改 Claude 的配置；
 - 停用/卸载本插件**不会**终止已运行的网关进程（它可能与其它 agent 共享）。只有你在「EDA 监测」面板中点击并二次确认「终止网关」时，插件才会先核对进程命令行确实指向当前 `gatewayHome` 的 `bridge.mjs`，再终止它；若网关正被其它 agent 共用，请先确认再操作。
 
@@ -169,16 +170,16 @@ DSH 合并技能时按名字覆盖：作用域层（例如 Skills Manager 从 Cl
 
 `eda_gateway_status` 会返回：
 
-- `phase`：`starting` / `connecting` / `ready` / `stopping` / `stopped` / `failed`；
+- `phase`：`idle`（等待启动，默认按需）/ `starting` / `connecting` / `ready` / `stopping` / `stopped` / `failed`；
 - 网关地址、模式（attached/spawned）、PID、token 是否存在；
 - `eda.connected`：EDA 扩展现阶段是否真的连着；
 - `mcp` 注册状态和 DSH 侧看到的 MCP 状态；
 - `upstream`：内置上游 `eext-run-api-gateway` 的版本与 commit（来自 `upstream.json`）；
 - `lastError` 和 `hints`（按错误码给出下一步）。
 
-支持 `{ "retry": true }` 重新探测并重试注册；`stopped` 状态下再次 `retry` 会重新启动并注册。常见的 `EDA_NOT_CONNECTED`：在 EDA 里打开 **Run API Gateway** 面板并点 **开启桥接**，保持面板打开即可。
+支持 `{ "retry": true }` 重新探测并重试注册：它会复用已运行的网关并重新注册 MCP；只有 `autoStart: true` 时才会在发现不到网关时自动拉起。默认按需启动（`autoStart: false`）时，需要新启动网关请在「EDA 监测」点击「启动网关」；`stopped` 状态下再次 `retry` 在 `autoStart: true` 时等同重新启动。常见的 `EDA_NOT_CONNECTED`：在 EDA 里打开 **Run API Gateway** 面板并点 **开启桥接**，保持面板打开即可。
 
-其它错误码：`EDA_GATEWAY_CONFIG`（配置无效）、`EDA_GATEWAY_UNAVAILABLE`（端口段无网关且自启失败）、`EDA_GATEWAY_NO_TOKEN` / `EDA_GATEWAY_UNAUTHORIZED`（状态目录的 token 缺失/无效）、`EDA_GATEWAY_MCP_REGISTER_FAILED`（DSH 侧注册失败，例如 MCP 服务器重名）。
+其它错误码：`EDA_GATEWAY_CONFIG`（配置无效）、`EDA_GATEWAY_UNAVAILABLE`（需要启动但没有网关可复用且启动/连接失败；默认按需启动且没有网关时不报错，而是 `idle` 等待启动）、`EDA_GATEWAY_NO_TOKEN` / `EDA_GATEWAY_UNAUTHORIZED`（状态目录的 token 缺失/无效）、`EDA_GATEWAY_MCP_REGISTER_FAILED`（DSH 侧注册失败，例如 MCP 服务器重名）。
 
 终止网关相关错误码：`EDA_GATEWAY_NOT_MANAGED`（状态目录里没有可识别的网关 endpoint，未终止任何进程）、`EDA_GATEWAY_STOP_UNVERIFIED`（进程存活但命令行无法确认是当前状态目录的 `bridge.mjs`，拒绝发送信号）、`EDA_GATEWAY_STOP_TIMEOUT` / `EDA_GATEWAY_STOP_FAILED`（等待退出超时或发送信号失败）、`EDA_GATEWAY_STOP_PORT_BUSY`（网关进程已退出，但端口仍响应 `/v1/health`）。
 
@@ -189,8 +190,8 @@ DSH 合并技能时按名字覆盖：作用域层（例如 Skills Manager 从 Cl
 - **概览**：网关地址/版本/模式/PID、当前连接阶段、轮询延迟、EDA 窗口（工程名、页面、EDA 版本、可调度/执行中/离线）、进行中任务数、网关运行时间、MCP 与技能注册状态、内置上游版本、最近错误和排查提示。窗口数量与列表只统计可接收任务的 EDA 窗口（上游 `windows[].consumer === true`），扩展自身的状态面板等运维连接（`consumer: false`）不会显示成额外的「未打开工程」窗口；
 - **活动**：上游 `/v1/activity` 返回的任务记录（工具名、标题、状态、耗时、发起窗口、错误信息）；
 - **日志**：上游 `/v1/logs` 的 bridge 运行日志，按级别着色；
-- **刷新 / 重试连接**：面板打开时每 2 秒自动轮询；「重试连接」会重新探测网关并重注册 MCP。
-- **启动网关**：即使 `autoStart: false` 也会显式启动内置 bridge 并重新注册 MCP；网关已运行时按钮禁用，需要重启请先终止。
+- **刷新 / 重试连接**：面板打开时每 2 秒自动轮询；「重试连接」会重新发现已运行的网关（默认按需启动下不会自动拉起新进程）、验证令牌并重注册 MCP。
+- **启动网关**：按需显式启动内置 bridge 并重新注册 MCP（不受 `autoStart` 限制；`autoStart: false` 时这是启动网关的入口）；网关已运行时按钮禁用，需要重启请先终止。
 - **终止网关**：第一次点击变为「确认终止」（4 秒内不确认自动还原；若有进行中的任务，悬停提示会警告会中断它们），第二次点击才真正终止。终止流程先检查 endpoint 并核对进程命令行确实包含当前状态目录的 `bridge.mjs`，然后发送 `SIGTERM`，等待进程退出并确认端口不再响应 `/v1/health`；成功后注销 MCP、清空 EDA 窗口/任务状态并进入 `stopped`。只清理 `endpoint.json` 与 `bridge.lock`，保留 `tokens.json`、`config.json` 和日志，因此之后可以直接重新启动；`stop` 是幂等的。若进程已退出，也会清理残留文件并报告 `alreadyStopped`。重复卸载插件本身仍不会终止网关。
 
 数据由宿主侧同源路由 `/api/eda-gateway/devtools/snapshot`（GET）、`/retry`（POST）、`/start`（POST）与 `/stop`（POST）提供，带 `auth: 'required'`，由 `src/devtools.js` 处理。浏览器只拿到整理后的快照，**任何 token 都不会离开宿主**；响应为 `no-store`。上游把 agent 令牌（`/v1/status`、MCP）与已配对面板的 panel 令牌（`/v1/activity`、`/v1/logs`）分开校验，所以宿主读取 `tokens.json` 里的一个 panel 令牌仅用于这两个运维接口；令牌不会出现在诊断报告或路由响应中。`tokens.json` 里没有有效 panel 令牌时，只有「活动 / 日志」两个数据源提示不可用，概览仍正常显示。活动或日志读取失败只标记对应数据源不可用，不影响其它面板数据。若 DSH 版本不提供 `webServer` 服务，插件仍可正常连接网关，只是面板会提示数据路由不可用。
@@ -205,7 +206,7 @@ DSH 合并技能时按名字覆盖：作用域层（例如 Skills Manager 从 Cl
 node --test test/*.test.mjs
 ```
 
-测试覆盖配置校验、技能生成、网关探测与 MCP 注册、诊断工具（含多窗口与旧版 `consumer` 兼容、非 consumer 运维连接不误计为 EDA 窗口）、开发者工具数据路由（不含 token 的快照、运维接口使用 panel 令牌、缺少令牌时的降级、活动/日志失败降级、重试/启动/终止、404/405）、panel 令牌读取、网关启停（进程命令行校验、拒绝未验证进程、已退出清理、超时、端口仍占用、自动核对与手动启动、终止后注销 MCP 再重启）、悬浮面板布局、上游清单与同步脚本，以及一项真实集成测试：在临时状态目录 + 临时端口上启动打包的 `bridge.mjs`，确认 token 与 `/v1/status` 可用，再执行真实的 `stopGateway` 终止并确认端口释放。另有 8 项网关宿主兼容层单测：写盘暂存 / 复制 / 覆盖 / 失败清理 / 浏览器与无路径透传、Source 层网络标签创建返回 ID、canvas 回退、标签移动与混合批量移动、登记表校验与重启恢复、删除清理及补丁部署。共 65 项。
+测试覆盖配置校验、技能生成、网关探测与 MCP 注册、诊断工具（含多窗口与旧版 `consumer` 兼容、非 consumer 运维连接不误计为 EDA 窗口）、开发者工具数据路由（不含 token 的快照、运维接口使用 panel 令牌、缺少令牌时的降级、活动/日志失败降级、重试/启动/终止、404/405）、panel 令牌读取、网关启停（进程命令行校验、拒绝未验证进程、已退出清理、超时、端口仍占用、自动核对与手动启动、终止后注销 MCP 再重启）、悬浮面板布局、上游清单与同步脚本，以及一项真实集成测试：在临时状态目录 + 临时端口上启动打包的 `bridge.mjs`，确认 token 与 `/v1/status` 可用，再执行真实的 `stopGateway` 终止并确认端口释放。另有 8 项网关宿主兼容层单测：写盘暂存 / 复制 / 覆盖 / 失败清理 / 浏览器与无路径透传、Source 层网络标签创建返回 ID、canvas 回退、标签移动与混合批量移动、登记表校验与重启恢复、删除清理及补丁部署。共 77 项。
 
 仓库结构：
 

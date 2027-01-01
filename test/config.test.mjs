@@ -7,7 +7,7 @@ test('normalizeConfig supplies documented defaults', () => {
   const config = normalizeConfig({}, { env: { LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local' }, platform: 'win32' })
   assert.equal(config.serverName, 'easyeda-gateway')
   assert.deepEqual(config.portRange, [49800, 49809])
-  assert.equal(config.autoStart, true)
+  assert.equal(config.autoStart, false)
   assert.equal(config.probeTimeoutMs, 1500)
   assert.equal(config.startupTimeoutMs, 15000)
   assert.equal(config.toolCallTimeoutMs, 630000)
@@ -44,8 +44,11 @@ test('portRange is validated and bounded', () => {
   assert.throws(() => normalizeConfig({ portRange: ['a', 'b'] }), /integer ports/)
 })
 
-test('autoStart false is preserved; invalid timeouts are rejected', () => {
+test('autoStart defaults to on-demand and can be explicitly enabled; invalid timeouts are rejected', () => {
+  assert.equal(normalizeConfig({}).autoStart, false)
   assert.equal(normalizeConfig({ autoStart: false }).autoStart, false)
+  assert.equal(normalizeConfig({ autoStart: true }).autoStart, true)
+  assert.equal(normalizeConfig({ autoStart: 'yes' }).autoStart, false)
   assert.throws(() => normalizeConfig({ probeTimeoutMs: -1 }), GatewayConfigError)
   assert.throws(() => normalizeConfig({ startupTimeoutMs: 'fast' }), GatewayConfigError)
   assert.throws(() => normalizeConfig({ toolCallTimeoutMs: 'fast' }), GatewayConfigError)
